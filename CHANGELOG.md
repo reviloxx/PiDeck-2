@@ -4,6 +4,11 @@ Each `## vMAJOR.MINOR.PATCH` section is published as the GitHub release notes
 for that tag and shown in PiDeck under **Settings > About** when the update is
 available. Write for people using PiDeck on a TV; keep it short.
 
+## v0.6.37
+
+- Fixed: Raspberry Pi HDMI surround also uses the CEA→SMPTE remap, so Center
+  is not Surround Left in the speaker test (same fix path as NVIDIA/Intel).
+
 ## v0.6.36
 
 - Fixed: Surround channel routing on NVIDIA/Intel HDMI uses a CEA→SMPTE remap

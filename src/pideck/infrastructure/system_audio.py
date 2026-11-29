@@ -345,12 +345,13 @@ class PulseAudioGateway:
         return []
 
     def _apply_surround_channel_layout(self, sink_name: str) -> str:
-        """Expose CEA channel names while feeding SMPTE wire order into HDA HDMI.
+        """Expose CEA channel names while feeding SMPTE wire order into HDMI.
 
-        NVIDIA/Intel HDMI often clocks SMPTE (FL FR RL RR FC LFE) on the wire
-        while Pulse labels the ALSA sink as CEA. A remap sink keeps app-facing
-        CEA names (Steam Link, Kodi) and writes the correct master indices.
-        ``set-sink-channel-map`` alone is unreliable on ALSA HDMI sinks.
+        HDMI→AVR links (NVIDIA HDA, Intel HDA, and Raspberry Pi vc4) commonly
+        clock SMPTE order on the wire (FL FR RL RR FC LFE) while Pulse labels
+        the ALSA sink as CEA (FL FR FC LFE RL RR). Apps then put Center on slot
+        2, which the AVR plays as Surround Left. A remap sink keeps CEA names
+        for clients and writes the correct master indices.
         """
         if sink_name == _REMAP_SINK_NAME:
             return sink_name
@@ -361,20 +362,23 @@ class PulseAudioGateway:
         return self._ensure_surround_remap(master)
 
     def _needs_smpte_hdmi_layout(self, sink_name: str) -> bool:
-        """Return True for HDA/NVIDIA HDMI sinks that commonly use SMPTE wire order."""
+        """Return True for 5.1 HDMI sinks that need CEA→SMPTE wire remapping."""
         properties = self._sink_properties(sink_name)
+        profile = str(properties.get("device.profile.name", "")).lower()
         driver = str(properties.get("alsa.driver_name", "")).lower()
         card = str(properties.get("alsa.card_name", "")).lower()
         vendor = str(properties.get("device.vendor.name", "")).lower()
         description = str(properties.get("device.description", "")).lower()
-        blob = f"{driver} {card} {vendor} {description} {sink_name}".lower()
-        if "snd_hda_intel" in driver or "snd-hda-intel" in driver:
+        blob = f"{driver} {card} {vendor} {description} {sink_name} {profile}".lower()
+        if "surround71" in blob or "7.1" in blob:
+            return False
+        if "hdmi" not in blob:
+            return False
+        # Any Digital Surround 5.1 HDMI sink — Pi vc4, NVIDIA/Intel HDA, etc.
+        if "surround" in blob:
             return True
-        if "nvidia" in blob or "hda nvidia" in blob:
-            return True
-        if "hdmi" in sink_name.lower() and "hda" in blob:
-            return True
-        return False
+        channel_map = self._sink_channel_map_names(sink_name)
+        return len(channel_map) == 6
 
     def _sink_properties(self, sink_name: str) -> dict[str, object]:
         sinks = self._load_json("list", "sinks")
