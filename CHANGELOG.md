@@ -4,6 +4,11 @@ Each `## vMAJOR.MINOR.PATCH` section is published as the GitHub release notes
 for that tag and shown in PiDeck under **Settings > About** when the update is
 available. Write for people using PiDeck on a TV; keep it short.
 
+## v0.6.30
+
+- Fixed: Opening a Bluetooth device with Enter no longer also toggles Bluetooth
+  power, so Pair/Connect/Disconnect are usable immediately.
+
 ## v0.6.29
 
 - Fixed: While Steam Link or RetroArch is open, PiDeck no longer tears down the

@@ -219,6 +219,38 @@ def test_bluetooth_window_enter_does_not_auto_pair(application: QApplication) ->
     parent.close()
 
 
+def test_bluetooth_window_enter_does_not_toggle_power(application: QApplication) -> None:
+    """Enter on a device must open options without clicking the dialog default (Power)."""
+    parent = QWidget()
+    agent = Agent()
+    gateway = Gateway(agent)
+    powers: list[bool] = []
+    original = gateway.set_power
+
+    def track_power(enabled: bool) -> BluetoothState:
+        powers.append(enabled)
+        return original(enabled)
+
+    gateway.set_power = track_power  # type: ignore[method-assign]
+    window = BluetoothWindow(gateway, agent, DEFAULT_THEME, "en", parent)
+    window.show()
+    _wait(application, lambda: _ready(window))
+    assert window.power.autoDefault() is False and window.power.isDefault() is False
+    window.devices.setFocus()
+    QTest.keyClick(window.devices, Qt.Key.Key_Return)
+    application.processEvents()
+    dialog = window.dialog
+    assert dialog is not None and dialog.isVisible()
+    assert powers == []
+    assert window._busy is None
+    assert dialog.actions() == ("pair",)
+    assert dialog.buttons[0].isEnabled()
+    assert dialog.focusWidget() is dialog.buttons[0]
+    dialog.reject()
+    window.close()
+    parent.close()
+
+
 def test_bluetooth_window_connects_and_disconnects_with_controller(application: QApplication) -> None:
     """Controller Activate opens the menu; connect and disconnect stay in the dialog."""
     parent = QWidget()

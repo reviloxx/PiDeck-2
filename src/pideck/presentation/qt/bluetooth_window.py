@@ -114,6 +114,9 @@ class BluetoothWindow(WallpaperDialog):
 
     def _button(self, layout: QHBoxLayout, key: str, *, back: bool = False) -> QPushButton:
         button = add_action_button(self, layout, tr(self._language, key), back=back)
+        # Enter on the device list must open the menu, not click a dialog default.
+        button.setAutoDefault(False)
+        button.setDefault(False)
         button.installEventFilter(self)
         return button
 
@@ -424,6 +427,9 @@ class BluetoothWindow(WallpaperDialog):
         """Navigate between the device list, power/scan row, and footer."""
         if event.type() == QEvent.Type.KeyPress and isinstance(event, QKeyEvent):
             key = event.key()
+            if watched is self.devices and key in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and not event.isAutoRepeat():
+                self.activate_selected()
+                return True
             rows = [
                 [widget for widget in row if widget.isEnabled()]
                 for row in ((self.devices,), (self.power, self.scan), (self.refresh, self.back))
