@@ -7,9 +7,9 @@ import json
 import math
 import os
 import re
-import struct
 import subprocess
 import tempfile
+import time
 import wave
 from pathlib import Path
 from typing import Any
@@ -24,21 +24,28 @@ _SPEAKER_TEST_RATE = 48000
 _SPEAKER_TEST_HZ = 440.0
 _SPEAKER_TEST_SECONDS = 1.0
 _SPEAKER_TEST_GAP_SECONDS = 0.35
-_SURROUND_CHANNEL_MAP = "front-left,front-right,front-center,lfe,rear-left,rear-right"
-_STEREO_CHANNEL_MAP = "front-left,front-right"
-# Pulse wire order for paplay --channel-map; announce in a room walk instead.
+# Client-facing CEA 5.1 names (what Steam Link / Kodi / paplay expect).
+_CEA_51_MAP = "front-left,front-right,front-center,lfe,rear-left,rear-right"
+# HDMI HDA wire order on many NVIDIA/Intel devices (SMPTE / "film" 5.1).
+_SMPTE_51_MAP = "front-left,front-right,rear-left,rear-right,front-center,lfe"
+_REMAP_SINK_NAME = "pideck.surround51"
+# Room-walk announce order; clip filenames match these Pulse channel names.
 _SURROUND_ANNOUNCE = (
-    ("front-left", 0),
-    ("front-center", 2),
-    ("front-right", 1),
-    ("rear-right", 5),
-    ("rear-left", 4),
-    ("lfe", 3),
+    "front-left",
+    "front-center",
+    "front-right",
+    "rear-right",
+    "rear-left",
+    "lfe",
 )
 _STEREO_ANNOUNCE = (
-    ("front-left", 0),
-    ("front-right", 1),
+    "front-left",
+    "front-right",
 )
+_REAR_TO_SIDE = {
+    "rear-left": "side-left",
+    "rear-right": "side-right",
+}
 
 
 class PulseAudioGateway:
@@ -124,6 +131,10 @@ class PulseAudioGateway:
         else:
             raise AudioError("Invalid audio output")
         sink_name = self._promote_hdmi(sink_name, hdmi_mode) or sink_name
+        if hdmi_mode is HdmiAudioMode.SURROUND:
+            sink_name = self._apply_surround_channel_layout(sink_name)
+        else:
+            self._unload_pideck_remap()
         self._run("set-default-sink", sink_name)
         if hdmi_mode is HdmiAudioMode.BITSTREAM:
             self._enable_passthrough_formats(sink_name)
@@ -136,10 +147,15 @@ class PulseAudioGateway:
         default = info.get("default_sink_name")
         if not isinstance(default, str) or not default:
             raise AudioError("No active audio output is available")
-        promoted = self._promote_hdmi(default, hdmi_mode)
-        sink_name = promoted or default
-        if promoted is not None and promoted != default:
-            self._run("set-default-sink", promoted)
+        hardware = self._unwrap_remap_sink(default) or default
+        promoted = self._promote_hdmi(hardware, hdmi_mode)
+        sink_name = promoted or hardware
+        if hdmi_mode is HdmiAudioMode.SURROUND:
+            sink_name = self._apply_surround_channel_layout(sink_name)
+        else:
+            self._unload_pideck_remap()
+        if sink_name != default:
+            self._run("set-default-sink", sink_name)
         if hdmi_mode is HdmiAudioMode.BITSTREAM:
             self._enable_passthrough_formats(sink_name)
 
@@ -170,66 +186,61 @@ class PulseAudioGateway:
         hdmi_mode: HdmiAudioMode = HdmiAudioMode.SURROUND,
         language: str = "en",
     ) -> None:
-        """Announce each speaker position on its channel so an AVR can be verified."""
+        """Announce each speaker by Pulse channel name on the corrected default sink."""
         self.ensure_hdmi(hdmi_mode=hdmi_mode)
-        channels = 6 if hdmi_mode is HdmiAudioMode.SURROUND else 2
-        channel_map = _SURROUND_CHANNEL_MAP if channels == 6 else _STEREO_CHANNEL_MAP
-        announce = _SURROUND_ANNOUNCE if channels == 6 else _STEREO_ANNOUNCE
-        path: Path | None = None
-        try:
-            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as handle:
-                path = Path(handle.name)
-            clips = self._speaker_test_clips(language, announce)
-            if clips is None:
-                self._write_speaker_test_tones(path, channels=channels)
-            else:
-                self._write_speaker_test_voices(path, channels=channels, clips=clips)
-            self._paplay(path, channel_map=channel_map)
-        finally:
-            if path is not None:
-                path.unlink(missing_ok=True)
-
-    def _paplay(self, path: Path, *, channel_map: str) -> None:
-        try:
-            result = subprocess.run(
-                [
-                    "paplay",
-                    f"--channel-map={channel_map}",
-                    str(path),
-                ],
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                text=True,
-                timeout=60,
-                check=False,
-                env={**os.environ, "LC_ALL": "C"},
-            )
-        except (OSError, subprocess.SubprocessError) as error:
-            raise AudioError("The speaker test could not be played") from error
-        if result.returncode:
-            raise AudioError(result.stderr.strip() or "The speaker test could not be played")
-
-    @classmethod
-    def _speaker_test_clips(
-        cls,
-        language: str,
-        announce: tuple[tuple[str, int], ...],
-    ) -> list[tuple[int, bytes]] | None:
-        """Load mono PCM clips for the announce order, or None if any are missing."""
-        directory = cls._speaker_test_directory(language)
-        if directory is None:
-            return None
-        clips: list[tuple[int, bytes]] = []
-        for name, channel in announce:
-            path = directory / f"{name}.wav"
-            if not path.is_file():
-                return None
+        announce = _SURROUND_ANNOUNCE if hdmi_mode is HdmiAudioMode.SURROUND else _STEREO_ANNOUNCE
+        directory = self._speaker_test_directory(language)
+        for index, channel in enumerate(announce):
+            if index and _SPEAKER_TEST_GAP_SECONDS > 0:
+                self._sleep(_SPEAKER_TEST_GAP_SECONDS)
+            if directory is not None:
+                clip = directory / f"{channel}.wav"
+                if clip.is_file():
+                    self._paplay_on_channel(clip, channel)
+                    continue
+            path: Path | None = None
             try:
-                samples = cls._read_mono_pcm(path)
-            except (OSError, wave.Error, AudioError):
-                return None
-            clips.append((channel, samples))
-        return clips
+                with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as handle:
+                    path = Path(handle.name)
+                self._write_mono_tone_wav(path)
+                self._paplay_on_channel(path, channel)
+            finally:
+                if path is not None:
+                    path.unlink(missing_ok=True)
+
+    @staticmethod
+    def _sleep(seconds: float) -> None:
+        time.sleep(seconds)
+
+    def _paplay_on_channel(self, path: Path, channel: str) -> None:
+        """Play a mono WAV routed to one named Pulse channel (and side-* fallback)."""
+        candidates = [channel]
+        side = _REAR_TO_SIDE.get(channel)
+        if side is not None:
+            candidates.append(side)
+        last_error = "The speaker test could not be played"
+        for name in candidates:
+            try:
+                result = subprocess.run(
+                    [
+                        "paplay",
+                        "--channels=1",
+                        f"--channel-map={name}",
+                        str(path),
+                    ],
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                    check=False,
+                    env={**os.environ, "LC_ALL": "C"},
+                )
+            except (OSError, subprocess.SubprocessError) as error:
+                raise AudioError("The speaker test could not be played") from error
+            if result.returncode == 0:
+                return
+            last_error = result.stderr.strip() or last_error
+        raise AudioError(last_error)
 
     @staticmethod
     def _speaker_test_directory(language: str) -> Path | None:
@@ -246,63 +257,127 @@ class PulseAudioGateway:
         return None
 
     @staticmethod
-    def _read_mono_pcm(path: Path) -> bytes:
-        with wave.open(str(path), "rb") as wav:
-            if wav.getnchannels() != 1 or wav.getsampwidth() != 2:
-                raise AudioError("Speaker test clip must be mono 16-bit PCM")
-            if wav.getframerate() != _SPEAKER_TEST_RATE:
-                raise AudioError("Speaker test clip sample rate mismatch")
-            return wav.readframes(wav.getnframes())
-
-    @staticmethod
-    def _write_speaker_test_voices(
-        path: Path,
-        *,
-        channels: int,
-        clips: list[tuple[int, bytes]],
-    ) -> None:
-        """Write sequential spoken labels onto individual surround channels."""
-        gap_frames = int(_SPEAKER_TEST_RATE * _SPEAKER_TEST_GAP_SECONDS)
-        silence = array.array("h", [0] * (gap_frames * channels))
-        output = array.array("h")
-        for index, (active, mono) in enumerate(clips):
-            if index and gap_frames:
-                output.extend(silence)
-            samples = array.array("h")
-            samples.frombytes(mono)
-            for sample in samples:
-                for channel in range(channels):
-                    output.append(sample if channel == active else 0)
-        with wave.open(str(path), "wb") as wav:
-            wav.setnchannels(channels)
-            wav.setsampwidth(2)
-            wav.setframerate(_SPEAKER_TEST_RATE)
-            wav.writeframes(output.tobytes())
-
-    @staticmethod
-    def _write_speaker_test_tones(path: Path, *, channels: int) -> None:
-        """Write sequential per-channel sine tones when voice clips are unavailable."""
-        if channels not in (2, 6):
-            raise AudioError("Unsupported speaker test layout")
-        frames_per_tone = int(_SPEAKER_TEST_RATE * _SPEAKER_TEST_SECONDS)
-        format_frame = struct.Struct("<" + "h" * channels)
-        silence = (0,) * channels
-        chunks: list[bytes] = []
-        for active in range(channels):
-            for index in range(frames_per_tone):
-                sample = int(
+    def _write_mono_tone_wav(path: Path) -> None:
+        """Write a short mono sine tone used when a voice clip is missing."""
+        frames = int(_SPEAKER_TEST_RATE * _SPEAKER_TEST_SECONDS)
+        samples = array.array("h")
+        for index in range(frames):
+            samples.append(
+                int(
                     0.4
                     * 32767
                     * math.sin(2.0 * math.pi * _SPEAKER_TEST_HZ * index / _SPEAKER_TEST_RATE)
                 )
-                frame = list(silence)
-                frame[active] = sample
-                chunks.append(format_frame.pack(*frame))
+            )
         with wave.open(str(path), "wb") as wav:
-            wav.setnchannels(channels)
+            wav.setnchannels(1)
             wav.setsampwidth(2)
             wav.setframerate(_SPEAKER_TEST_RATE)
-            wav.writeframes(b"".join(chunks))
+            wav.writeframes(samples.tobytes())
+
+    def _apply_surround_channel_layout(self, sink_name: str) -> str:
+        """Align Pulse labels with HDMI wire order so every app routes correctly.
+
+        HDA HDMI (NVIDIA/Intel) often clocks SMPTE order on the wire while Pulse
+        labels the sink as CEA. Clients then put Center on slot 2, which the AVR
+        plays as Surround Left. Relabel to SMPTE, or install a remap sink.
+        """
+        if sink_name == _REMAP_SINK_NAME:
+            return sink_name
+        if not self._needs_smpte_hdmi_layout(sink_name):
+            self._unload_pideck_remap()
+            return sink_name
+        try:
+            self._run("set-sink-channel-map", sink_name, _SMPTE_51_MAP)
+        except AudioError:
+            return self._ensure_surround_remap(sink_name)
+        self._unload_pideck_remap()
+        return sink_name
+
+    def _needs_smpte_hdmi_layout(self, sink_name: str) -> bool:
+        """Return True for HDA/NVIDIA HDMI sinks that commonly use SMPTE wire order."""
+        properties = self._sink_properties(sink_name)
+        driver = str(properties.get("alsa.driver_name", "")).lower()
+        card = str(properties.get("alsa.card_name", "")).lower()
+        vendor = str(properties.get("device.vendor.name", "")).lower()
+        description = str(properties.get("device.description", "")).lower()
+        blob = f"{driver} {card} {vendor} {description} {sink_name}".lower()
+        if "snd_hda_intel" in driver or "snd-hda-intel" in driver:
+            return True
+        if "nvidia" in blob or "hda nvidia" in blob:
+            return True
+        if "hdmi" in sink_name.lower() and "hda" in blob:
+            return True
+        return False
+
+    def _sink_properties(self, sink_name: str) -> dict[str, object]:
+        sinks = self._load_json("list", "sinks")
+        if not isinstance(sinks, list):
+            raise AudioError("The audio service returned invalid data")
+        for sink in sinks:
+            if isinstance(sink, dict) and sink.get("name") == sink_name:
+                props = sink.get("properties")
+                return props if isinstance(props, dict) else {}
+        return {}
+
+    def _ensure_surround_remap(self, master: str) -> str:
+        """Expose CEA names to apps while feeding SMPTE index order into master."""
+        self._unload_pideck_remap()
+        self._run(
+            "load-module",
+            "module-remap-sink",
+            f"sink_name={_REMAP_SINK_NAME}",
+            f"master={master}",
+            "channels=6",
+            f"channel_map={_CEA_51_MAP}",
+            f"master_channel_map={_SMPTE_51_MAP}",
+            "remix=no",
+        )
+        return _REMAP_SINK_NAME
+
+    def _unload_pideck_remap(self) -> None:
+        try:
+            modules = self._load_json("list", "modules")
+        except AudioError:
+            return
+        if not isinstance(modules, list):
+            return
+        for module in modules:
+            if not isinstance(module, dict) or module.get("name") != "module-remap-sink":
+                continue
+            argument = module.get("argument")
+            if argument is None:
+                argument = module.get("arguments")
+            if _REMAP_SINK_NAME not in str(argument or ""):
+                continue
+            index = module.get("index")
+            if type(index) is not int:
+                continue
+            try:
+                self._run("unload-module", str(index))
+            except AudioError:
+                return
+
+    def _unwrap_remap_sink(self, sink_name: str) -> str | None:
+        """Return the ALSA master behind pideck.surround51 when it is the default."""
+        if sink_name != _REMAP_SINK_NAME:
+            return None
+        try:
+            modules = self._load_json("list", "modules")
+        except AudioError:
+            return None
+        if not isinstance(modules, list):
+            return None
+        for module in modules:
+            if not isinstance(module, dict) or module.get("name") != "module-remap-sink":
+                continue
+            argument = str(module.get("argument") or module.get("arguments") or "")
+            if _REMAP_SINK_NAME not in argument:
+                continue
+            match = re.search(r"master=(\S+)", argument)
+            if match is not None:
+                return match.group(1)
+        return None
 
     def _resolve_sink(self, identifier: str) -> str:
         sink_name = identifier[len(_SINK_PREFIX) :]

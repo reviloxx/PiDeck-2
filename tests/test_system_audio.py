@@ -1,9 +1,7 @@
 """Tests for PulseAudio-compatible system audio operations."""
 
 import json
-from pathlib import Path
 import subprocess
-import wave
 
 import pytest
 
@@ -122,6 +120,8 @@ def test_surround_mode_promotes_stereo_to_51_same_port(monkeypatch) -> None:
             return subprocess.CompletedProcess(command, 0, json.dumps(sinks), "")
         if key == ("--format=json", "list", "cards"):
             return subprocess.CompletedProcess(command, 0, json.dumps(cards), "")
+        if key == ("--format=json", "list", "modules"):
+            return subprocess.CompletedProcess(command, 0, "[]", "")
         if key == ("set-card-profile", "alsa_card.pci-hdmi", "output:hdmi-surround-extra1"):
             sinks[:] = [{
                 "name": "alsa_output.pci-hdmi.hdmi-surround-extra1",
@@ -146,6 +146,61 @@ def test_surround_mode_promotes_stereo_to_51_same_port(monkeypatch) -> None:
         "pactl", "set-card-profile", "alsa_card.pci-hdmi", "output:hdmi-surround-extra1",
     ] in commands
     assert not any(command[1] == "set-sink-formats" for command in commands)
+
+
+def test_nvidia_surround_applies_smpte_channel_map(monkeypatch) -> None:
+    """HDA/NVIDIA HDMI gets SMPTE sink labels so Center is not Surround Left."""
+    commands: list[list[str]] = []
+    sinks = [{
+        "name": "alsa_output.pci-nvidia.hdmi-surround",
+        "description": "GP108 Digital Surround 5.1 (HDMI)",
+        "volume": {"a": {"value": 65536}},
+        "properties": {
+            "alsa.card": "1",
+            "alsa.driver_name": "snd_hda_intel",
+            "alsa.card_name": "HDA NVidia",
+            "device.profile.name": "output:hdmi-surround",
+        },
+    }]
+    cards = [{
+        "index": 1,
+        "name": "alsa_card.pci-nvidia",
+        "active_profile": "output:hdmi-surround",
+        "profiles": {
+            "output:hdmi-stereo": {"description": "Digital Stereo (HDMI)"},
+            "output:hdmi-surround": {"description": "Digital Surround 5.1 (HDMI)"},
+        },
+    }]
+
+    def run(command, **kwargs):
+        commands.append(command)
+        key = tuple(command[1:])
+        if key == ("--format=json", "info"):
+            return subprocess.CompletedProcess(
+                command, 0, json.dumps({"default_sink_name": sinks[0]["name"]}), "",
+            )
+        if key == ("--format=json", "list", "sinks"):
+            return subprocess.CompletedProcess(command, 0, json.dumps(sinks), "")
+        if key == ("--format=json", "list", "cards"):
+            return subprocess.CompletedProcess(command, 0, json.dumps(cards), "")
+        if key == ("--format=json", "list", "modules"):
+            return subprocess.CompletedProcess(command, 0, "[]", "")
+        if key == (
+            "set-sink-channel-map",
+            "alsa_output.pci-nvidia.hdmi-surround",
+            "front-left,front-right,rear-left,rear-right,front-center,lfe",
+        ):
+            return subprocess.CompletedProcess(command, 0, "", "")
+        raise AssertionError(command)
+
+    monkeypatch.setattr("pideck.infrastructure.system_audio.subprocess.run", run)
+    PulseAudioGateway().ensure_hdmi(hdmi_mode=HdmiAudioMode.SURROUND)
+    assert [
+        "pactl",
+        "set-sink-channel-map",
+        "alsa_output.pci-nvidia.hdmi-surround",
+        "front-left,front-right,rear-left,rear-right,front-center,lfe",
+    ] in commands
 
 
 def test_bitstream_mode_promotes_and_sets_formats(monkeypatch) -> None:
@@ -178,6 +233,8 @@ def test_bitstream_mode_promotes_and_sets_formats(monkeypatch) -> None:
             return subprocess.CompletedProcess(command, 0, json.dumps(sinks), "")
         if key == ("--format=json", "list", "cards"):
             return subprocess.CompletedProcess(command, 0, json.dumps(cards), "")
+        if key == ("--format=json", "list", "modules"):
+            return subprocess.CompletedProcess(command, 0, "[]", "")
         if key == ("set-card-profile", "alsa_card.pci-hdmi", "output:hdmi-stereo"):
             sinks[:] = [{
                 "name": "alsa_output.pci-hdmi.hdmi-stereo",
@@ -234,6 +291,8 @@ def test_ensure_hdmi_surround_promotes_stereo_default(monkeypatch) -> None:
             return subprocess.CompletedProcess(command, 0, json.dumps(sinks), "")
         if key == ("--format=json", "list", "cards"):
             return subprocess.CompletedProcess(command, 0, json.dumps(cards), "")
+        if key == ("--format=json", "list", "modules"):
+            return subprocess.CompletedProcess(command, 0, "[]", "")
         if key == ("set-card-profile", "alsa_card.pci-hdmi", "output:hdmi-surround"):
             sinks[:] = [{
                 "name": "alsa_output.pci-hdmi.hdmi-surround",
@@ -288,6 +347,8 @@ def test_apply_preferences_uses_saved_output(monkeypatch) -> None:
             return subprocess.CompletedProcess(command, 0, json.dumps(sinks), "")
         if key == ("--format=json", "list", "cards"):
             return subprocess.CompletedProcess(command, 0, json.dumps(cards), "")
+        if key == ("--format=json", "list", "modules"):
+            return subprocess.CompletedProcess(command, 0, "[]", "")
         if key == ("set-card-profile", "alsa_card.pci-hdmi", "output:hdmi-surround-extra1"):
             sinks[:] = [{
                 "name": "alsa_output.pci-hdmi.hdmi-surround-extra1",
@@ -346,6 +407,8 @@ def test_apply_preferences_falls_back_when_saved_output_missing(monkeypatch) -> 
             return subprocess.CompletedProcess(command, 0, json.dumps(sinks), "")
         if key == ("--format=json", "list", "cards"):
             return subprocess.CompletedProcess(command, 0, json.dumps(cards), "")
+        if key == ("--format=json", "list", "modules"):
+            return subprocess.CompletedProcess(command, 0, "[]", "")
         if key == ("set-card-profile", "alsa_card.pci-hdmi", "output:hdmi-surround"):
             sinks[:] = [{
                 "name": "alsa_output.pci-hdmi.hdmi-surround",
@@ -371,8 +434,8 @@ def test_apply_preferences_falls_back_when_saved_output_missing(monkeypatch) -> 
     ] in commands
 
 
-def test_play_speaker_test_surround_uses_paplay(monkeypatch, tmp_path) -> None:
-    """Surround speaker test promotes HDMI and plays a 5.1 WAV through paplay."""
+def test_play_speaker_test_surround_plays_each_named_channel(monkeypatch) -> None:
+    """Surround speaker test plays each mono clip with a Pulse channel name."""
     commands: list[list[str]] = []
     sinks = [{
         "name": "alsa_output.pci-hdmi.hdmi-surround",
@@ -392,16 +455,12 @@ def test_play_speaker_test_surround_uses_paplay(monkeypatch, tmp_path) -> None:
             "output:hdmi-surround": {"description": "Digital Surround 5.1 (HDMI)"},
         },
     }]
-    written: list[Path] = []
 
     def run(command, **kwargs):
         commands.append(command)
         if command[0] == "paplay":
-            path = Path(command[2])
-            with wave.open(str(path), "rb") as wav:
-                assert wav.getnchannels() == 6
-                assert wav.getframerate() == 48000
-                assert wav.getnframes() > 48000
+            assert command[1] == "--channels=1"
+            assert command[2].startswith("--channel-map=")
             return subprocess.CompletedProcess(command, 0, "", "")
         key = tuple(command[1:])
         if key == ("--format=json", "info"):
@@ -412,37 +471,26 @@ def test_play_speaker_test_surround_uses_paplay(monkeypatch, tmp_path) -> None:
             return subprocess.CompletedProcess(command, 0, json.dumps(sinks), "")
         if key == ("--format=json", "list", "cards"):
             return subprocess.CompletedProcess(command, 0, json.dumps(cards), "")
+        if key == ("--format=json", "list", "modules"):
+            return subprocess.CompletedProcess(command, 0, "[]", "")
         raise AssertionError(command)
 
-    def fake_temp(**kwargs):
-        path = tmp_path / f"speaker-{len(written)}.wav"
-        path.write_bytes(b"")
-        written.append(path)
-        handle = type("Handle", (), {"name": str(path)})()
-        return type(
-            "Temp",
-            (),
-            {
-                "__enter__": lambda self: handle,
-                "__exit__": lambda self, *args: False,
-            },
-        )()
-
     monkeypatch.setattr("pideck.infrastructure.system_audio.subprocess.run", run)
-    monkeypatch.setattr(
-        "pideck.infrastructure.system_audio.tempfile.NamedTemporaryFile",
-        fake_temp,
-    )
+    monkeypatch.setattr("pideck.infrastructure.system_audio.time.sleep", lambda _seconds: None)
     PulseAudioGateway().play_speaker_test(hdmi_mode=HdmiAudioMode.SURROUND, language="en")
-    paplay = next(command for command in commands if command[0] == "paplay")
-    assert paplay[1] == (
-        "--channel-map=front-left,front-right,front-center,lfe,rear-left,rear-right"
-    )
-    assert written and not written[0].exists()
+    paplay = [command for command in commands if command[0] == "paplay"]
+    assert [command[2] for command in paplay] == [
+        "--channel-map=front-left",
+        "--channel-map=front-center",
+        "--channel-map=front-right",
+        "--channel-map=rear-right",
+        "--channel-map=rear-left",
+        "--channel-map=lfe",
+    ]
 
 
-def test_play_speaker_test_bitstream_uses_stereo_map(monkeypatch, tmp_path) -> None:
-    """Bitstream speaker test plays stereo L/R tones only."""
+def test_play_speaker_test_bitstream_plays_stereo_names(monkeypatch) -> None:
+    """Bitstream speaker test announces Front Left then Front Right only."""
     commands: list[list[str]] = []
     sinks = [{
         "name": "alsa_output.pci-hdmi.hdmi-stereo",
@@ -476,77 +524,35 @@ def test_play_speaker_test_bitstream_uses_stereo_map(monkeypatch, tmp_path) -> N
             return subprocess.CompletedProcess(command, 0, json.dumps(sinks), "")
         if key == ("--format=json", "list", "cards"):
             return subprocess.CompletedProcess(command, 0, json.dumps(cards), "")
+        if key == ("--format=json", "list", "modules"):
+            return subprocess.CompletedProcess(command, 0, "[]", "")
         if key[0] == "set-sink-formats":
             return subprocess.CompletedProcess(command, 0, "", "")
         raise AssertionError(command)
 
-    def fake_temp(**kwargs):
-        path = tmp_path / "speaker.wav"
-        path.write_bytes(b"")
-        handle = type("Handle", (), {"name": str(path)})()
-        return type(
-            "Temp",
-            (),
-            {
-                "__enter__": lambda self: handle,
-                "__exit__": lambda self, *args: False,
-            },
-        )()
-
     monkeypatch.setattr("pideck.infrastructure.system_audio.subprocess.run", run)
-    monkeypatch.setattr(
-        "pideck.infrastructure.system_audio.tempfile.NamedTemporaryFile",
-        fake_temp,
-    )
+    monkeypatch.setattr("pideck.infrastructure.system_audio.time.sleep", lambda _seconds: None)
     PulseAudioGateway().play_speaker_test(hdmi_mode=HdmiAudioMode.BITSTREAM, language="de")
-    paplay = next(command for command in commands if command[0] == "paplay")
-    assert paplay[1] == "--channel-map=front-left,front-right"
+    paplay = [command for command in commands if command[0] == "paplay"]
+    assert [command[2] for command in paplay] == [
+        "--channel-map=front-left",
+        "--channel-map=front-right",
+    ]
 
 
-def test_speaker_test_voices_place_energy_on_announce_channels(tmp_path: Path) -> None:
-    """Spoken Front Left then Center land on Pulse channels 0 and 2."""
-    loud = b"\x00\x40" * 1000
-    out = tmp_path / "mixed.wav"
-    PulseAudioGateway._write_speaker_test_voices(
-        out,
-        channels=6,
-        clips=[(0, loud), (2, loud)],
-    )
-    with wave.open(str(out), "rb") as wav:
-        assert wav.getnchannels() == 6
-        frames = wav.readframes(wav.getnframes())
-    first = frames[: 1000 * 12]
-    for index in range(1000):
-        sample = first[index * 12 : (index + 1) * 12]
-        channels = [int.from_bytes(sample[c * 2 : c * 2 + 2], "little", signed=True) for c in range(6)]
-        assert channels[0] != 0
-        assert channels[1:] == [0, 0, 0, 0, 0]
-    gap = int(48000 * 0.35)
-    second_start = (1000 + gap) * 12
-    second = frames[second_start : second_start + 1000 * 12]
-    assert second
-    for index in range(1000):
-        sample = second[index * 12 : (index + 1) * 12]
-        channels = [int.from_bytes(sample[c * 2 : c * 2 + 2], "little", signed=True) for c in range(6)]
-        assert channels[2] != 0
-        assert channels[0] == 0
-
-
-def test_speaker_test_finds_shipped_english_clips() -> None:
+def test_speaker_test_directory_finds_shipped_english_clips() -> None:
     """Release assets include the English voice clips for every surround channel."""
-    clips = PulseAudioGateway._speaker_test_clips(
-        "en",
-        (
-            ("front-left", 0),
-            ("front-center", 2),
-            ("front-right", 1),
-            ("rear-right", 5),
-            ("rear-left", 4),
-            ("lfe", 3),
-        ),
-    )
-    assert clips is not None
-    assert len(clips) == 6
+    directory = PulseAudioGateway._speaker_test_directory("en")
+    assert directory is not None
+    for name in (
+        "front-left",
+        "front-center",
+        "front-right",
+        "rear-right",
+        "rear-left",
+        "lfe",
+    ):
+        assert (directory / f"{name}.wav").is_file()
 
 
 @pytest.mark.parametrize("volume", [-1, 101, True])

@@ -4,6 +4,12 @@ Each `## vMAJOR.MINOR.PATCH` section is published as the GitHub release notes
 for that tag and shown in PiDeck under **Settings > About** when the update is
 available. Write for people using PiDeck on a TV; keep it short.
 
+## v0.6.35
+
+- Fixed: Surround PCM on NVIDIA/Intel HDMI maps channels correctly again, so
+  Center is not played from Surround Left in Steam Link, Kodi, and the speaker
+  test.
+
 ## v0.6.34
 
 - Fixed: On Raspberry Pi HDMI (CEA/TV modes), PiDeck forces full-range RGB so
