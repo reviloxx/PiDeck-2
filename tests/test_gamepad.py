@@ -454,6 +454,79 @@ def test_reader_stop_suppresses_reopen_until_bluez_drops(tmp_path: Path) -> None
     adapter.close()
 
 
+def test_suppress_bluez_disconnect_skips_device_lost(tmp_path: Path) -> None:
+    """Native-pad apps (Steam Link) must not BlueZ-Disconnect when a reader dies."""
+    import threading
+
+    path = Path("/dev/input/pideck-suppress-pad")
+    lost: list[str] = []
+    hold = threading.Event()
+
+    class FakeDevice:
+        name = "Pro Controller"
+        info = SimpleNamespace(bustype=5)
+        uniq = "98:B6:E9:B2:4F:2C"
+
+        def __init__(self) -> None:
+            self._reading = False
+
+        def capabilities(self) -> dict[int, list[int]]:
+            return {1: [304, 305], 3: [16, 17]}
+
+        def grab(self) -> None:
+            return None
+
+        def ungrab(self) -> None:
+            return None
+
+        def read_loop(self):  # type: ignore[no-untyped-def]
+            self._reading = True
+            hold.wait(2)
+            raise OSError("device gone")
+            yield  # pragma: no cover
+
+        def close(self) -> None:
+            if self._reading:
+                hold.set()
+
+    adapter = EvdevGamepadAdapter(
+        discovery_interval=0,
+        device_lost=lost.append,
+        sysfs_input_root=tmp_path,
+    )
+    adapter._bluetooth_connected_addresses = (  # type: ignore[method-assign]
+        lambda: frozenset({"98:B6:E9:B2:4F:2C"})
+    )
+    adapter.set_suppress_bluez_disconnect(True)
+    evdev = SimpleNamespace(InputDevice=lambda _path: FakeDevice())
+    adapter._open_device(evdev, path)
+    assert adapter.connected_gamepad_count() == 1
+
+    hold.set()
+    for _ in range(50):
+        if adapter.connected_gamepad_count() == 0:
+            break
+        threading.Event().wait(0.02)
+    assert adapter.connected_gamepad_count() == 0
+    assert lost == []
+
+    # Launcher idle again: stale reader loss must notify BlueZ Disconnect.
+    adapter.set_suppress_bluez_disconnect(False)
+    adapter._suppress_until_absent.clear()
+    adapter._suppress_addresses.clear()
+    hold = threading.Event()
+    adapter._open_device(evdev, path)
+    assert adapter.connected_gamepad_count() == 1
+    hold.set()
+    for _ in range(50):
+        if adapter.connected_gamepad_count() == 0:
+            break
+        threading.Event().wait(0.02)
+    assert adapter.connected_gamepad_count() == 0
+    assert lost == ["98:B6:E9:B2:4F:2C"]
+    adapter.close()
+
+
 def test_idle_bluetooth_gamepad_stays_open_while_connected(tmp_path: Path) -> None:
     """No HID events must not Disconnect a live BlueZ session (Switch Pro idle)."""
     import threading

@@ -77,6 +77,7 @@ class EvdevGamepadAdapter:
         self._stop = threading.Event()
         self._discovery_thread: threading.Thread | None = None
         self._exclusive = False
+        self._suppress_bluez_disconnect = False
         self.available = False
 
     def start(self, sink: InputSink) -> None:
@@ -108,6 +109,16 @@ class EvdevGamepadAdapter:
             devices = list(self._devices.values())
         for managed in devices:
             self._apply_grab(managed, exclusive, force=True)
+
+    def set_suppress_bluez_disconnect(self, suppress: bool) -> None:
+        """Skip ``device_lost`` → BlueZ Disconnect while a native-pad app owns the session.
+
+        Steam Link and RetroArch share the pad without exclusive grab. If PiDeck's
+        reader dies mid-session, Disconnect would tear down the Bluetooth link the
+        app is still using. Suppress that until the launcher is idle again.
+        """
+        with self._lock:
+            self._suppress_bluez_disconnect = suppress
 
     def connected_gamepad_count(self) -> int:
         """Return how many gamepad event nodes are currently open."""
@@ -150,6 +161,14 @@ class EvdevGamepadAdapter:
     def _notify_device_lost(self, address: str) -> None:
         """Ask BlueZ to drop a stale Connected session for one Bluetooth MAC."""
         if not address:
+            return
+        with self._lock:
+            suppress = self._suppress_bluez_disconnect
+        if suppress:
+            _LOGGER.debug(
+                "Skipping BlueZ Disconnect while native gamepad app owns session address=%s",
+                address,
+            )
             return
         callback = self.device_lost
         if callback is None:

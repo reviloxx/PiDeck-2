@@ -33,6 +33,7 @@ from pideck.domain.configuration import (
     ApplicationDefinition,
     ApplicationProfile,
     Configuration,
+    PreferredInput,
     WindowMode,
 )
 from pideck.domain.errors import ConfigurationError, PowerError, ProcessError
@@ -660,11 +661,18 @@ def main(arguments: Sequence[str] | None = None) -> int:
         cursor_visibility.show_cursor()
 
     def sync_gamepad_exclusive(application: ApplicationDefinition) -> None:
-        """Take exclusive pad ownership when PiDeck will synthesize keys for the app."""
+        """Take exclusive pad ownership when PiDeck will synthesize keys for the app.
+
+        Native gamepad apps (Steam Link, RetroArch) keep the pad shared and suppress
+        BlueZ Disconnect on reader loss so PiDeck cannot tear down their BT link.
+        """
+        native_pad = application.preferred_input is PreferredInput.GAMEPAD
+        gamepad_adapter.set_suppress_bluez_disconnect(native_pad)
         gamepad_adapter.set_exclusive(should_forward_gamepad(application))
 
     def end_application_session() -> None:
         """Release exclusive pad ownership and dismiss any leftover overlay."""
+        gamepad_adapter.set_suppress_bluez_disconnect(False)
         gamepad_adapter.set_exclusive(False)
         hide_session_overlay()
 
