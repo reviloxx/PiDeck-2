@@ -235,3 +235,36 @@ def test_non_rate_limit_forbidden_does_not_write_cooldown(
     with pytest.raises(ReleaseCheckError, match="Unable to check GitHub releases"):
         pideck_releases.find_latest_release(tmp_path)
     assert GitHubApiState(tmp_path).active_cooldown() is None
+
+def test_discovery_includes_prereleases_when_requested(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """Beta discovery reports the highest release, including GitHub prereleases."""
+    _stub_pages(monkeypatch, [
+        _release("v1.10.0"),
+        _release("v2.0.0", prerelease=True, body="- beta"),
+        _release("v3.0.0", draft=True),
+        _release("v5.0.0-rc1"),
+    ])
+    release = pideck_releases.find_latest_release(tmp_path, include_prereleases=True)
+    assert release.version == "2.0.0"
+    assert [(note.version, note.text) for note in release.notes] == [
+        ("2.0.0", "- beta"), ("1.10.0", ""),
+    ]
+
+
+def test_rate_limit_cache_does_not_cross_rails(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """A production cache is not reused for a beta check while rate-limited."""
+    state = GitHubApiState(tmp_path)
+    state.save_release("1.7.0", "v1.7.0", (("1.7.0", "- newer"),), include_prereleases=False)
+    state.save_cooldown(9999999999.0, "GitHub rate limit; next check after 12:00 UTC")
+
+    def fail_read(_page: int, _state: GitHubApiState) -> tuple[list[object], int | None]:
+        raise AssertionError("network must not be used during cooldown")
+
+    monkeypatch.setattr(pideck_releases, "_read_page", fail_read)
+    with pytest.raises(ReleaseCheckError, match="GitHub rate limit"):
+        pideck_releases.find_latest_release(tmp_path, include_prereleases=True)
+

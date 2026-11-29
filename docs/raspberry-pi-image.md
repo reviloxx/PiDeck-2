@@ -151,12 +151,15 @@ place for investigation; choose another new directory for the next build.
 ## Application release artifacts
 
 The `Publish PiDeck update` workflow creates application update
-artifacts for stable tags of the form `vMAJOR.MINOR.PATCH`. The tag must match
+artifacts for tags of the form `vMAJOR.MINOR.PATCH`. The tag must match
 both version declarations in `pyproject.toml` and `src/pideck/__init__.py`.
-Releases contain a bundle and metadata, not a signature or signing key.
-Downloads use HTTPS and check the bundle's size and SHA-256 against the
-downloaded metadata. These checks detect corruption but do not authenticate
-the publisher: anyone able to replace both files can distribute altered code.
+Tag push publishes a GitHub **prerelease** (beta rail). Promote the same tag to
+production with the `Promote PiDeck release` workflow; see
+[beta-rail.md](beta-rail.md). Releases contain a bundle and metadata, not a
+signature or signing key. Downloads use HTTPS and check the bundle's size and
+SHA-256 against the downloaded metadata. These checks detect corruption but do
+not authenticate the publisher: anyone able to replace both files can
+distribute altered code.
 
 Every image supports application updates. A branch build installs the
 project version declared in `pyproject.toml` and `src/pideck/__init__.py` and
@@ -190,12 +193,13 @@ PulseAudio-compatible audio, NetworkManager and BlueZ pairing. See
 Validate display rollback, audio routing and Bluetooth pairing on the target
 hardware; these image changes have not been hardware-certified.
 
-On a release image, PiDeck checks for stable releases at startup and every six
-hours while running. The check interval can be set with
-`settings.update_check_interval_hours` in the user YAML (a whole number from
-1 to 596). In **Settings > About**, select the PiDeck row to download and
-verify an available update. When the update is ready, PiDeck offers an
-immediate restart; the new release is activated on that reboot. User
+On a release image, PiDeck checks for updates at startup and every six hours
+while running. By default only production (non-prerelease) releases are
+considered; **Settings > About** can opt into the beta rail. The check interval
+can be set with `settings.update_check_interval_hours` in the user YAML (a
+whole number from 1 to 596). In **Settings > About**, select the PiDeck row to
+download and verify an available update. When the update is ready, PiDeck
+offers an immediate restart; the new release is activated on that reboot. User
 configuration and data are not replaced. If the new launcher does not reach
 readiness, the previous release is restored on the following boot and the
 failure is shown in Settings. Failures after readiness are not automatically

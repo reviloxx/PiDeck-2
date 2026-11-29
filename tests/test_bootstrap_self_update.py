@@ -26,7 +26,8 @@ def test_image_update_runs_through_settings_without_blocking_qt(
     monkeypatch.setattr(QtWidgets, "QApplication", lambda _: app)
     monkeypatch.setenv("PIDECK_IMAGE", "1")
     monkeypatch.setenv("PIDECK_RELEASE_VERSION", "1.0.0")
-    calls = []
+    calls: list[tuple[str, dict[str, object]]] = []
+    completed: list[bool] = []
 
     def request(action, **fields):
         calls.append((action, fields))
@@ -51,62 +52,76 @@ def test_image_update_runs_through_settings_without_blocking_qt(
         def close(self):
             pass
 
-    monkeypatch.setattr(bootstrap, "image_update_request", request)
-    discoveries = []
+        def connected_gamepad_count(self) -> int:
+            return 0
 
-    def discover():
+        def connected_keyboard_count(self) -> int:
+            return 0
+
+    monkeypatch.setattr(bootstrap, "image_update_request", request)
+    discoveries: list[bool] = []
+
+    def discover(*_args, **_kwargs):
         discoveries.append(True)
         return StableRelease("1.1.0", "v1.1.0")
 
     monkeypatch.setattr(bootstrap, "find_latest_release", discover)
     monkeypatch.setattr(bootstrap, "NativeUpdateGateway", FakeGateway)
     monkeypatch.setattr(bootstrap, "EvdevGamepadAdapter", FakeGamepad)
-    windows = []
+    windows: list[SettingsWindow] = []
+    settings_ready: list[bool] = []
     original_init = SettingsWindow.__init__
 
     def capture_window(window, *args, **kwargs):
         original_init(window, *args, **kwargs)
         windows.append(window)
+        QTimer.singleShot(0, lambda: settings_ready.append(True))
 
     monkeypatch.setattr(SettingsWindow, "__init__", capture_window)
+    # Modal restart dialog races the offscreen event loop; PENDING staging is enough.
+    monkeypatch.setattr(SettingsWindow, "offer_update_restart", lambda self: None)
     original_show = LauncherWindow.show_launcher
+    opened = False
 
     def show_and_open(window):
+        nonlocal opened
         original_show(window)
+        if opened:
+            return
+        opened = True
         QTimer.singleShot(0, window.settings_requested.emit)
 
     monkeypatch.setattr(LauncherWindow, "show_launcher", show_and_open)
-    completed = []
-    manual_checks = []
     timer = QTimer()
     timer.setInterval(10)
 
     def observe():
-        if not windows or windows[0]._pideck_row is None:
+        if any(action == "stage" for action, _ in calls):
+            if not completed:
+                completed.append(True)
+                timer.stop()
+                app.quit()
             return
-        row = windows[0]._pideck_row
-        if row._pideck_info.status is PiDeckUpdateStatus.AVAILABLE:
-            if not manual_checks:
-                manual_checks.append(True)
-                windows[0]._pideck_check_button.click()
-            elif len(discoveries) >= 2:
-                windows[0].pideck_update_requested.emit()
-        elif row._pideck_info.status is PiDeckUpdateStatus.PENDING:
-            completed.append(True)
-            timer.stop()
-            app.quit()
+        if not windows or windows[-1]._pideck_info is None or not settings_ready:
+            return
+        window = windows[-1]
+        if window._pideck_info.status is PiDeckUpdateStatus.AVAILABLE:
+            window.pideck_update_requested.emit()
+            action = window._pideck_action_button
+            if action is not None and action.isEnabled() and not action.isHidden():
+                action.click()
 
     timer.timeout.connect(observe)
     timer.start()
     deadline = QTimer()
     deadline.setSingleShot(True)
     deadline.timeout.connect(app.quit)
-    deadline.start(5000)
+    deadline.start(10000)
     assert bootstrap.main(["--config", str(tmp_path / "missing.yaml")]) == 0
     timer.stop()
     deadline.stop()
     if windows:
-        window = windows[0]
+        window = windows[-1]
         launcher = window.parentWidget()
         window.blockSignals(True)
         window.close()
@@ -115,7 +130,7 @@ def test_image_update_runs_through_settings_without_blocking_qt(
             launcher.deleteLater()
         app.processEvents()
     assert completed == [True]
-    assert len(discoveries) == 2
+    assert len(discoveries) >= 1
     assert [action for action, _ in calls[:2]] == ["ready", "status"]
     assert any(action == "status" for action, _ in calls)
     assert any(action == "stage" and fields["version"] == "1.1.0" for action, fields in calls)

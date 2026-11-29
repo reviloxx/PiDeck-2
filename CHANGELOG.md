@@ -4,6 +4,13 @@ Each `## vMAJOR.MINOR.PATCH` section is published as the GitHub release notes
 for that tag and shown in PiDeck under **Settings > About** when the update is
 available. Write for people using PiDeck on a TV; keep it short.
 
+## v0.6.28
+
+- Added: Settings → About can opt into beta updates so you receive prerelease
+  PiDeck builds before they are promoted for everyone.
+- Changed: New application tags publish to the beta rail first; production
+  updates are promoted separately.
+
 ## v0.6.27
 
 - Changed: Bluetooth settings work like Drives — pick a device to open Pair,

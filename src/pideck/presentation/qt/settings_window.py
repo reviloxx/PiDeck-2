@@ -128,6 +128,7 @@ class SettingsWindow(QDialog):
     application_order_requested = Signal(tuple)
     input_settings_changed = Signal(object)
     keyboard_layout_changed = Signal(object)
+    beta_updates_changed = Signal(bool)
     cec_connection_requested = Signal(bool)
     cec_debug_requested = Signal()
 
@@ -145,10 +146,12 @@ class SettingsWindow(QDialog):
         catalog_statuses: tuple[CatalogItemStatus, ...] | None = None,
         input_settings: CecSettings | None = None,
         keyboard_layout: KeyboardLayout | None = None,
+        beta_updates: bool = False,
     ) -> None:
         """Build the settings menu from the current validated configuration."""
         super().__init__(parent)
         self._keyboard_layout = keyboard_layout
+        self._beta_updates = bool(beta_updates)
         self._configuration = configuration
         self._catalog_statuses = catalog_statuses
         self._theme = theme
@@ -443,6 +446,19 @@ class SettingsWindow(QDialog):
         layout.addLayout(check_row)
         self._pideck_action_button = self._pideck_row.action
         self._pideck_action_button.installEventFilter(self)
+        self._beta_updates_switch = ToggleSwitch(page)
+        self._beta_updates_switch.setObjectName("settings_control")
+        self._beta_updates_switch.setChecked(self._beta_updates)
+        self._beta_updates_switch.set_state_texts(tr(self._language, "on"), tr(self._language, "off"))
+        self._beta_updates_row, _ = self._control_row(
+            page,
+            tr(self._language, "beta_updates"),
+            tr(self._language, "beta_updates_hint"),
+            self._beta_updates_switch,
+        )
+        self._beta_updates_labels = self._beta_updates_row.findChildren(QLabel)
+        self._beta_updates_switch.toggled.connect(self._emit_beta_updates)
+        layout.addWidget(self._beta_updates_row)
         self._release_notes_title = QLabel(page)
         self._release_notes_title.setObjectName("settings_label")
         layout.addWidget(self._release_notes_title)
@@ -452,7 +468,8 @@ class SettingsWindow(QDialog):
         layout.addWidget(self._release_notes, stretch=1)
         layout.addStretch()
         self._page_controls[self._pideck_page] = [
-            self._pideck_check_button, self._pideck_action_button, self._release_notes,
+            self._pideck_check_button, self._pideck_action_button,
+            self._beta_updates_row, self._release_notes,
         ]
         self._set_pideck_check_enabled(self._pideck_info)
         self._show_release_notes(self._pideck_info)
@@ -819,14 +836,7 @@ class SettingsWindow(QDialog):
         """Focus About content after a status change; stay off the nav while busy."""
         if self._pideck_page is None:
             return
-        controls = [
-            control for control in self._page_controls.get(self._pideck_page, [])
-            if control.isEnabled() and not control.isHidden()
-        ]
-        if controls:
-            controls[0].setFocus(Qt.FocusReason.OtherFocusReason)
-            return
-        # Checking/preparing hide the buttons; keep focus on the version row.
+        # Checking/preparing hide the CTAs; keep focus on the version row.
         if (
             self._pideck_row is not None
             and self._pideck_info is not None
@@ -836,6 +846,13 @@ class SettingsWindow(QDialog):
         ):
             self._pideck_row.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
             self._pideck_row.setFocus(Qt.FocusReason.OtherFocusReason)
+            return
+        controls = [
+            control for control in self._page_controls.get(self._pideck_page, [])
+            if control.isEnabled() and not control.isHidden()
+        ]
+        if controls:
+            controls[0].setFocus(Qt.FocusReason.OtherFocusReason)
             return
         self._focus_selected_nav()
 
@@ -1013,6 +1030,8 @@ class SettingsWindow(QDialog):
                 self.cec_connection_requested.emit(False)
             elif row is self._input_rows["cec_debug"]:
                 self.cec_debug_requested.emit()
+        elif self._pideck_page is not None and hasattr(self, "_beta_updates_row") and row is self._beta_updates_row:
+            self._beta_updates_switch.toggle()
         elif self._network_enabled and row is self._network_row:
             self.network_requested.emit()
         elif self._system_page is not None and row is self._audio_row:
@@ -1136,6 +1155,12 @@ class SettingsWindow(QDialog):
             self._pideck_row.set_language(self._language)
             self._pideck_row.set_image_build_date(self._build_date)
             self._pideck_check_button.setText(tr(self._language, "check_for_updates"))
+            if hasattr(self, "_beta_updates_switch"):
+                self._beta_updates_switch.set_state_texts(
+                    tr(self._language, "on"), tr(self._language, "off"),
+                )
+                self._beta_updates_labels[0].setText(tr(self._language, "beta_updates"))
+                self._beta_updates_labels[1].setText(tr(self._language, "beta_updates_hint"))
             if self._pideck_info is not None:
                 self._show_release_notes(self._pideck_info)
 
@@ -1188,6 +1213,11 @@ class SettingsWindow(QDialog):
         self._pideck_check_button.setEnabled(enabled)
         if not enabled and check_had_focus:
             self._focus_pideck_page_control()
+
+    def _emit_beta_updates(self, checked: bool) -> None:
+        """Persist the About beta-rail choice and notify bootstrap."""
+        self._beta_updates = bool(checked)
+        self.beta_updates_changed.emit(self._beta_updates)
 
     def _request_pideck_check(self) -> None:
         """Request a fresh release check without starting an update."""
@@ -1271,9 +1301,10 @@ class SettingsWindow(QDialog):
                 self._focus_selected_nav()
                 return
             if key == Qt.Key.Key_Down:
-                notes = self._release_notes
-                if notes.isEnabled() and not notes.isHidden() and notes in rows:
-                    notes.setFocus(Qt.FocusReason.OtherFocusReason)
+                for candidate in rows:
+                    if candidate not in (self._pideck_check_button, self._pideck_action_button):
+                        candidate.setFocus(Qt.FocusReason.OtherFocusReason)
+                        return
                 return
             if key == Qt.Key.Key_Up:
                 return

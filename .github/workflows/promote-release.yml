@@ -1,0 +1,50 @@
+name: Promote PiDeck release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to promote (for example v0.6.27)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  promote:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Promote prerelease to production
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -eu
+          case "$TAG" in
+            v[0-9]*.[0-9]*.[0-9]*) ;;
+            *)
+              echo "Tag must look like vMAJOR.MINOR.PATCH, got: $TAG" >&2
+              exit 1
+              ;;
+          esac
+          if ! gh release view "$TAG" --json tagName,isPrerelease,assets >/tmp/pideck-promote.json; then
+            echo "Release $TAG was not found" >&2
+            exit 1
+          fi
+          python3 - <<'PY'
+          import json
+          import sys
+          payload = json.load(open("/tmp/pideck-promote.json", encoding="utf-8"))
+          if not payload.get("isPrerelease"):
+              print(f"Release {payload.get('tagName')} is already production", file=sys.stderr)
+              sys.exit(1)
+          names = {asset.get("name") for asset in payload.get("assets") or []}
+          required = {"pideck-update.tar", "pideck-update.json"}
+          missing = sorted(required - names)
+          if missing:
+              print(f"Release is missing update assets: {', '.join(missing)}", file=sys.stderr)
+              sys.exit(1)
+          PY
+          gh release edit "$TAG" --prerelease=false
+          echo "Promoted $TAG to production"

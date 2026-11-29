@@ -27,3 +27,31 @@ def test_release_cache_round_trip(tmp_path: Path) -> None:
     assert cached.tag == "v1.2.3"
     assert cached.notes == (("1.2.3", "- notes"), ("1.2.2", ""))
     assert cached.fetched_at == 10.0
+
+
+def test_release_cache_records_prerelease_rail(tmp_path: Path) -> None:
+    """Cached discoveries are ignored when the requested rail differs."""
+    state = GitHubApiState(tmp_path)
+    state.save_release(
+        "1.2.3", "v1.2.3", (("1.2.3", "- notes"),),
+        fetched_at=10.0, include_prereleases=True,
+    )
+    cached = state.load_release(include_prereleases=True)
+    assert cached is not None
+    assert cached.include_prereleases is True
+    assert state.load_release(include_prereleases=False) is None
+
+
+def test_legacy_release_cache_defaults_to_production(tmp_path: Path) -> None:
+    """Older cache files without the rail flag still load as production."""
+    path = tmp_path / "github-releases-cache.json"
+    path.write_text(
+        '{"fetched_at": 1.0, "version": "1.0.0", "tag": "v1.0.0", '
+        '"notes": [{"version": "1.0.0", "text": "- a"}]}\n',
+        encoding="utf-8",
+    )
+    cached = GitHubApiState(tmp_path).load_release(include_prereleases=False)
+    assert cached is not None
+    assert cached.include_prereleases is False
+    assert GitHubApiState(tmp_path).load_release(include_prereleases=True) is None
+

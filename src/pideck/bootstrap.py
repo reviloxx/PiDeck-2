@@ -69,6 +69,7 @@ from pideck.infrastructure.input_cec import CecClientAdapter
 from pideck.infrastructure.red_flatpak import configure_red_without_input_devices
 from pideck.infrastructure.input_settings import InputPreferences, InputSettingsError
 from pideck.infrastructure.keyboard_layout import KeyboardPreferences, X11KeyboardLayout
+from pideck.infrastructure.update_preferences import UpdatePreferences
 from pideck.domain.keyboard_layout import KeyboardLayout
 from pideck.infrastructure.network_manager import NetworkManagerGateway
 from pideck.application.ports.network import NetworkError
@@ -438,6 +439,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
     )
     keyboard_preferences = KeyboardPreferences(parsed_arguments.config.parent / "keyboard.yaml")
     keyboard_layout = keyboard_preferences.load()
+    update_preferences = UpdatePreferences(parsed_arguments.config.parent / "updates.yaml")
+    beta_updates = update_preferences.load()
     # Only the appliance session owns its X server; never remap a developer's desktop keyboard.
     keyboard_applier = X11KeyboardLayout() if image_mode else None
     if keyboard_applier is not None:
@@ -576,7 +579,9 @@ def main(arguments: Sequence[str] | None = None) -> int:
     github_api_state_dir = default_github_api_state_dir()
 
     def discover_pideck_release():
-        return find_latest_release(github_api_state_dir)
+        return find_latest_release(
+            github_api_state_dir, include_prereleases=update_preferences.load(),
+        )
 
     pideck_update_service = PiDeckUpdateService(
         release_version,
@@ -1221,6 +1226,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
             catalog_statuses=application_manager.statuses(current_configuration),
             input_settings=input_settings,
             keyboard_layout=keyboard_layout,
+            beta_updates=beta_updates,
         )
         settings_window.set_cec_status(input_settings_error or cec_adapter.status)
         settings_window.set_remote_support_status(_remote_support_row_status())
@@ -1254,6 +1260,20 @@ def main(arguments: Sequence[str] | None = None) -> int:
                 keyboard_applier.apply(layout)
 
         settings_window.keyboard_layout_changed.connect(handle_keyboard_layout_changed)
+
+        def handle_beta_updates_changed(enabled: bool) -> None:
+            nonlocal beta_updates
+            try:
+                update_preferences.save(enabled)
+            except OSError as error:
+                dependencies.logger.error("Unable to save update preferences: %s", error)
+                if settings_window is not None:
+                    settings_window.show_error(str(error))
+                return
+            beta_updates = enabled
+            pideck_update_service.check_async()
+
+        settings_window.beta_updates_changed.connect(handle_beta_updates_changed)
         settings_window.cec_connection_requested.connect(
             lambda connect: cec_adapter.connect() if connect else cec_adapter.disconnect()
         )

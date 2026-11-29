@@ -30,7 +30,15 @@ TV the same key is also in `/root/.ssh/authorized_keys` for initramfs/systemd
 work (`ssh -i ~/.ssh/pideck-tv-support root@<TV_IP>`). See remote-support.md
 for the historical Samba bootstrap and why not to reinject it.
 
+## Release rails
+
+Application OTAs keep tags as `vMAJOR.MINOR.PATCH`. Tag push publishes a GitHub
+**prerelease** (beta). Promote to production only when Oliver explicitly asks
+(`Promote PiDeck release` workflow or `gh release edit TAG --prerelease=false`).
+Do not invent `-beta` tags. Details: [docs/beta-rail.md](docs/beta-rail.md).
+
 ## Other docs
 
+- [docs/beta-rail.md](docs/beta-rail.md) — beta vs production OTA rails
 - [docs/x86-image.md](docs/x86-image.md) — x86 appliance image (no login password)
 - [docs/raspberry-pi-image.md](docs/raspberry-pi-image.md) — Pi image builder

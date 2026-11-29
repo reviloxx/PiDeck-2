@@ -51,6 +51,9 @@ application updates.
 
 - Any change to the PiDeck application itself is shipped via the built-in
   update function and reaches all platforms.
+- Application tags are `vMAJOR.MINOR.PATCH`. Tag push publishes a GitHub
+  prerelease (beta). Promote to production only when explicitly requested.
+  Devices opt into beta from Settings → About. See `docs/beta-rail.md`.
 - Every application release must run on all currently supported images.
   Platform features that are unavailable must degrade gracefully.
 - Saved configuration must stay readable by older application releases.

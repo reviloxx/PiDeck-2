@@ -39,6 +39,7 @@ class CachedReleasePayload:
     tag: str
     notes: tuple[tuple[str, str], ...]
     fetched_at: float
+    include_prereleases: bool = False
 
 
 class GitHubApiState:
@@ -97,6 +98,7 @@ class GitHubApiState:
         notes: tuple[tuple[str, str], ...],
         *,
         fetched_at: float | None = None,
+        include_prereleases: bool = False,
     ) -> None:
         """Remember the last successful discovery for use while rate-limited."""
         self.directory.mkdir(parents=True, exist_ok=True)
@@ -105,14 +107,15 @@ class GitHubApiState:
             "version": version,
             "tag": tag,
             "notes": [{"version": version_, "text": text} for version_, text in notes],
+            "include_prereleases": bool(include_prereleases),
         }
         path = self._cache_path()
         temporary = path.with_suffix(".tmp")
         temporary.write_text(json.dumps(payload, sort_keys=True) + "\n", encoding="utf-8")
         temporary.replace(path)
 
-    def load_release(self) -> CachedReleasePayload | None:
-        """Return the last cached stable release, if the file is valid."""
+    def load_release(self, *, include_prereleases: bool | None = None) -> CachedReleasePayload | None:
+        """Return the last cached release when valid and matching the requested rail."""
         path = self._cache_path()
         if not path.is_file():
             return None
@@ -123,6 +126,9 @@ class GitHubApiState:
             fetched_at = float(payload.get("fetched_at", 0))
             if not isinstance(version, str) or not isinstance(tag, str):
                 raise ValueError("invalid cached release identity")
+            cached_prereleases = payload.get("include_prereleases", False) is True
+            if include_prereleases is not None and cached_prereleases != include_prereleases:
+                return None
             raw_notes = payload.get("notes", [])
             if not isinstance(raw_notes, list):
                 raise ValueError("invalid cached notes")
@@ -135,7 +141,9 @@ class GitHubApiState:
                 if not isinstance(note_version, str) or not isinstance(text, str):
                     raise ValueError("invalid cached note fields")
                 notes.append((note_version, text))
-            return CachedReleasePayload(version, tag, tuple(notes), fetched_at)
+            return CachedReleasePayload(
+                version, tag, tuple(notes), fetched_at, cached_prereleases,
+            )
         except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError) as error:
             _LOGGER.warning("Ignoring invalid GitHub release cache: %s", error)
             return None

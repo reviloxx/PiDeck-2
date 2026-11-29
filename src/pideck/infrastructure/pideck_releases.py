@@ -1,4 +1,4 @@
-"""Discover stable PiDeck releases without changing the installed application."""
+"""Discover PiDeck releases without changing the installed application."""
 
 from dataclasses import dataclass, replace
 import json
@@ -36,12 +36,12 @@ class ReleaseCheckError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class StableRelease:
-    """A stable release whose update assets are present."""
+    """A release whose update assets are present."""
 
     version: str
     tag: str
     notes: tuple[ReleaseNote, ...] = ()
-    """Release notes of recent stable releases, newest first."""
+    """Release notes of recent matching releases, newest first."""
     advisory: str | None = None
     """Optional notice such as a GitHub rate-limit wait message."""
 
@@ -130,8 +130,10 @@ def _read_page(page: int, state: GitHubApiState) -> tuple[list[object], int | No
     return releases, fetched.remaining
 
 
-def _release_from_cache(state: GitHubApiState, advisory: str) -> StableRelease | None:
-    cached = state.load_release()
+def _release_from_cache(
+    state: GitHubApiState, advisory: str, *, include_prereleases: bool,
+) -> StableRelease | None:
+    cached = state.load_release(include_prereleases=include_prereleases)
     if cached is None:
         return None
     try:
@@ -150,9 +152,11 @@ def _finish(
     latest_has_assets: bool,
     notes: dict[str, str],
     state: GitHubApiState,
+    *,
+    include_prereleases: bool,
 ) -> StableRelease | None:
     if latest is not None and not latest_has_assets:
-        raise ReleaseCheckError(f"Latest stable release {latest.tag} is missing update assets")
+        raise ReleaseCheckError(f"Latest release {latest.tag} is missing update assets")
     if latest is None:
         return None
     newest = sorted(notes, key=version_key, reverse=True)[:_MAX_NOTES]
@@ -164,25 +168,36 @@ def _finish(
         release.version,
         release.tag,
         tuple((note.version, note.text) for note in release.notes),
+        include_prereleases=include_prereleases,
     )
     return release
 
 
-def find_latest_release(state_dir: Path | None = None) -> StableRelease | None:
-    """Find the highest stable release, requiring its update assets to exist."""
+def find_latest_release(
+    state_dir: Path | None = None,
+    *,
+    include_prereleases: bool = False,
+) -> StableRelease | None:
+    """Find the highest matching release, requiring its update assets to exist.
+
+    When ``include_prereleases`` is false (default), GitHub prereleases are skipped.
+    Drafts are always skipped. Tags must still be ``vMAJOR.MINOR.PATCH``.
+    """
     state = GitHubApiState(state_dir if state_dir is not None else default_github_api_state_dir())
     try:
-        return _discover(state)
+        return _discover(state, include_prereleases=include_prereleases)
     except GitHubRateLimitError as error:
-        cached = _release_from_cache(state, error.message)
+        cached = _release_from_cache(
+            state, error.message, include_prereleases=include_prereleases,
+        )
         if cached is not None:
             _LOGGER.warning("%s; using cached release %s", error.message, cached.version)
             return cached
         raise ReleaseCheckError(error.message) from error
 
 
-def _discover(state: GitHubApiState) -> StableRelease | None:
-    """Page GitHub releases newest-first until the latest stable release is known."""
+def _discover(state: GitHubApiState, *, include_prereleases: bool) -> StableRelease | None:
+    """Page GitHub releases newest-first until the latest matching release is known."""
     state.raise_if_cooling_down()
     latest: StableRelease | None = None
     latest_has_assets = False
@@ -192,7 +207,9 @@ def _discover(state: GitHubApiState) -> StableRelease | None:
         for item in releases:
             if not isinstance(item, dict):
                 raise ReleaseCheckError("Invalid release in GitHub response")
-            if item.get("draft") is not False or item.get("prerelease") is not False:
+            if item.get("draft") is not False:
+                continue
+            if item.get("prerelease") is not False and not include_prereleases:
                 continue
             tag = item.get("tag_name")
             if not isinstance(tag, str) or _TAG.fullmatch(tag) is None:
@@ -214,12 +231,19 @@ def _discover(state: GitHubApiState) -> StableRelease | None:
         enough_notes = len(notes) >= _MAX_NOTES
         # Newest-first: a complete latest plus enough notes means further pages are history only.
         if latest is not None and latest_has_assets and (short_page or enough_notes):
-            return _finish(latest, latest_has_assets, notes, state)
+            return _finish(
+                latest, latest_has_assets, notes, state, include_prereleases=include_prereleases,
+            )
         if short_page:
-            return _finish(latest, latest_has_assets, notes, state)
+            return _finish(
+                latest, latest_has_assets, notes, state, include_prereleases=include_prereleases,
+            )
         if remaining == 0:
             if latest is not None and latest_has_assets:
                 _LOGGER.warning("GitHub rate-limit remaining is 0; stopping after page %s", page)
-                return _finish(latest, latest_has_assets, notes, state)
+                return _finish(
+                    latest, latest_has_assets, notes, state,
+                    include_prereleases=include_prereleases,
+                )
             raise ReleaseCheckError("GitHub rate limit remaining is 0 before the latest release was found")
     raise ReleaseCheckError("Too many release pages to determine the latest version")

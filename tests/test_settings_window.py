@@ -513,11 +513,12 @@ def test_pideck_update_row_supports_controller_and_localization(application: QAp
     assert "neu starten" in row.status_label.text()
     assert row.action.isVisible()
     assert row.action.text() == "Neu starten"
-    action.setFocus()
+    window._pideck_action_button.setFocus(Qt.FocusReason.OtherFocusReason)
     application.processEvents()
-    assert action.hasFocus()
-    QTest.keyClick(action, Qt.Key.Key_Down)
-    assert action.hasFocus()
+    assert window._pideck_action_button.hasFocus()
+    QTest.keyClick(window._pideck_action_button, Qt.Key.Key_Down)
+    application.processEvents()
+    assert window._beta_updates_row.hasFocus()
     window._select_page(1)
     assert window._apps._rows["browser"].hasFocus()
     window.close()
@@ -658,6 +659,33 @@ def test_about_update_button_focuses_only_when_navigated(application: QApplicati
     application.processEvents()
     assert action.hasFocus()
     assert window._pideck_check_button.isHidden()
+    window.close()
+
+
+def test_about_beta_updates_toggle(application: QApplication) -> None:
+    """About exposes a localized beta rail toggle that emits on change."""
+    configuration = YamlConfigurationParser().parse(configuration_document())
+    window = SettingsWindow(
+        configuration, DEFAULT_THEME, Path.cwd(),
+        pideck_update_info=PiDeckUpdateInfo(PiDeckUpdateStatus.UP_TO_DATE, "1.0.0"),
+        beta_updates=False,
+    )
+    changes: list[bool] = []
+    window.beta_updates_changed.connect(changes.append)
+    window.show()
+    window._select_page(2)
+    application.processEvents()
+    assert window._beta_updates_switch.isChecked() is False
+    assert window._beta_updates_labels[0].text() == "Beta updates"
+    QTest.keyClick(window._pideck_check_button, Qt.Key.Key_Down)
+    application.processEvents()
+    assert window._beta_updates_row.hasFocus()
+    window._handle_row_activation(window._beta_updates_row)
+    application.processEvents()
+    assert window._beta_updates_switch.isChecked() is True
+    assert changes == [True]
+    window.apply_language("de")
+    assert window._beta_updates_labels[0].text() == "Beta-Updates"
     window.close()
 
 
@@ -1220,10 +1248,14 @@ def test_about_page_shows_scrollable_release_notes(application: QApplication) ->
     assert window._pideck_check_button.isHidden()
     assert not window._pideck_action_button.isDefault()
     window.handle_input(InputEvent(InputAction.DOWN, "gamepad"))
+    assert window._beta_updates_row.hasFocus()
+    window.handle_input(InputEvent(InputAction.DOWN, "gamepad"))
     assert notes.hasFocus()
     window.handle_input(InputEvent(InputAction.DOWN, "gamepad"))
     assert notes.hasFocus() and notes.verticalScrollBar().value() > 0
     notes.verticalScrollBar().setValue(0)
+    window.handle_input(InputEvent(InputAction.UP, "gamepad"))
+    assert window._beta_updates_row.hasFocus()
     window.handle_input(InputEvent(InputAction.UP, "gamepad"))
     assert window._pideck_action_button.hasFocus()
     window.handle_input(InputEvent(InputAction.LEFT, "gamepad"))
@@ -1246,5 +1278,5 @@ def test_about_page_shows_scrollable_release_notes(application: QApplication) ->
     assert window._pideck_row.status_label.isHidden()
     assert window._pideck_check_button.hasFocus()
     window.handle_input(InputEvent(InputAction.DOWN, "gamepad"))
-    assert window._pideck_check_button.hasFocus()
+    assert window._beta_updates_row.hasFocus()
     window.close()
