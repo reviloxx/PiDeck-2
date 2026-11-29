@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import array
 import json
 import math
 import os
@@ -22,8 +23,22 @@ _PASSTHROUGH_FORMATS = "pcm;ac3-iec61937;dts-iec61937;eac3-iec61937"
 _SPEAKER_TEST_RATE = 48000
 _SPEAKER_TEST_HZ = 440.0
 _SPEAKER_TEST_SECONDS = 1.0
+_SPEAKER_TEST_GAP_SECONDS = 0.35
 _SURROUND_CHANNEL_MAP = "front-left,front-right,front-center,lfe,rear-left,rear-right"
 _STEREO_CHANNEL_MAP = "front-left,front-right"
+# Pulse wire order for paplay --channel-map; announce in a room walk instead.
+_SURROUND_ANNOUNCE = (
+    ("front-left", 0),
+    ("front-center", 2),
+    ("front-right", 1),
+    ("rear-right", 5),
+    ("rear-left", 4),
+    ("lfe", 3),
+)
+_STEREO_ANNOUNCE = (
+    ("front-left", 0),
+    ("front-right", 1),
+)
 
 
 class PulseAudioGateway:
@@ -149,16 +164,26 @@ class PulseAudioGateway:
             raise AudioError("Invalid audio volume")
         self._run("set-sink-volume", "@DEFAULT_SINK@", f"{volume}%")
 
-    def play_speaker_test(self, *, hdmi_mode: HdmiAudioMode = HdmiAudioMode.SURROUND) -> None:
-        """Play sequential tones so each speaker can be verified on an AVR."""
+    def play_speaker_test(
+        self,
+        *,
+        hdmi_mode: HdmiAudioMode = HdmiAudioMode.SURROUND,
+        language: str = "en",
+    ) -> None:
+        """Announce each speaker position on its channel so an AVR can be verified."""
         self.ensure_hdmi(hdmi_mode=hdmi_mode)
         channels = 6 if hdmi_mode is HdmiAudioMode.SURROUND else 2
         channel_map = _SURROUND_CHANNEL_MAP if channels == 6 else _STEREO_CHANNEL_MAP
+        announce = _SURROUND_ANNOUNCE if channels == 6 else _STEREO_ANNOUNCE
         path: Path | None = None
         try:
             with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as handle:
                 path = Path(handle.name)
-            self._write_speaker_test_wav(path, channels=channels)
+            clips = self._speaker_test_clips(language, announce)
+            if clips is None:
+                self._write_speaker_test_tones(path, channels=channels)
+            else:
+                self._write_speaker_test_voices(path, channels=channels, clips=clips)
             self._paplay(path, channel_map=channel_map)
         finally:
             if path is not None:
@@ -175,7 +200,7 @@ class PulseAudioGateway:
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
-                timeout=30,
+                timeout=60,
                 check=False,
                 env={**os.environ, "LC_ALL": "C"},
             )
@@ -184,9 +209,79 @@ class PulseAudioGateway:
         if result.returncode:
             raise AudioError(result.stderr.strip() or "The speaker test could not be played")
 
+    @classmethod
+    def _speaker_test_clips(
+        cls,
+        language: str,
+        announce: tuple[tuple[str, int], ...],
+    ) -> list[tuple[int, bytes]] | None:
+        """Load mono PCM clips for the announce order, or None if any are missing."""
+        directory = cls._speaker_test_directory(language)
+        if directory is None:
+            return None
+        clips: list[tuple[int, bytes]] = []
+        for name, channel in announce:
+            path = directory / f"{name}.wav"
+            if not path.is_file():
+                return None
+            try:
+                samples = cls._read_mono_pcm(path)
+            except (OSError, wave.Error, AudioError):
+                return None
+            clips.append((channel, samples))
+        return clips
+
     @staticmethod
-    def _write_speaker_test_wav(path: Path, *, channels: int) -> None:
-        """Write sequential per-channel sine tones as a multi-channel WAV."""
+    def _speaker_test_directory(language: str) -> Path | None:
+        lang = "de" if language.lower().startswith("de") else "en"
+        here = Path(__file__).resolve()
+        candidates = (
+            here.parents[3] / "assets" / "audio" / "speaker-test" / lang,
+            Path("/usr/lib/pideck/current/assets/audio/speaker-test") / lang,
+            Path("/usr/share/pideck/assets/audio/speaker-test") / lang,
+        )
+        for path in candidates:
+            if path.is_dir():
+                return path
+        return None
+
+    @staticmethod
+    def _read_mono_pcm(path: Path) -> bytes:
+        with wave.open(str(path), "rb") as wav:
+            if wav.getnchannels() != 1 or wav.getsampwidth() != 2:
+                raise AudioError("Speaker test clip must be mono 16-bit PCM")
+            if wav.getframerate() != _SPEAKER_TEST_RATE:
+                raise AudioError("Speaker test clip sample rate mismatch")
+            return wav.readframes(wav.getnframes())
+
+    @staticmethod
+    def _write_speaker_test_voices(
+        path: Path,
+        *,
+        channels: int,
+        clips: list[tuple[int, bytes]],
+    ) -> None:
+        """Write sequential spoken labels onto individual surround channels."""
+        gap_frames = int(_SPEAKER_TEST_RATE * _SPEAKER_TEST_GAP_SECONDS)
+        silence = array.array("h", [0] * (gap_frames * channels))
+        output = array.array("h")
+        for index, (active, mono) in enumerate(clips):
+            if index and gap_frames:
+                output.extend(silence)
+            samples = array.array("h")
+            samples.frombytes(mono)
+            for sample in samples:
+                for channel in range(channels):
+                    output.append(sample if channel == active else 0)
+        with wave.open(str(path), "wb") as wav:
+            wav.setnchannels(channels)
+            wav.setsampwidth(2)
+            wav.setframerate(_SPEAKER_TEST_RATE)
+            wav.writeframes(output.tobytes())
+
+    @staticmethod
+    def _write_speaker_test_tones(path: Path, *, channels: int) -> None:
+        """Write sequential per-channel sine tones when voice clips are unavailable."""
         if channels not in (2, 6):
             raise AudioError("Unsupported speaker test layout")
         frames_per_tone = int(_SPEAKER_TEST_RATE * _SPEAKER_TEST_SECONDS)

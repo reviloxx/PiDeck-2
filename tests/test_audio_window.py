@@ -73,8 +73,13 @@ class Audio:
     def set_volume(self, volume: int) -> None:
         self.volume = volume
 
-    def play_speaker_test(self, *, hdmi_mode: HdmiAudioMode = HdmiAudioMode.SURROUND) -> None:
-        self.speaker_tests.append(hdmi_mode)
+    def play_speaker_test(
+        self,
+        *,
+        hdmi_mode: HdmiAudioMode = HdmiAudioMode.SURROUND,
+        language: str = "en",
+    ) -> None:
+        self.speaker_tests.append((hdmi_mode, language))
 
 
 def _wait(application: QApplication, condition) -> None:
@@ -159,7 +164,7 @@ def test_speaker_test_button_invokes_gateway(application: QApplication, tmp_path
     window.test.click()
     _wait(
         application,
-        lambda: audio.speaker_tests == [HdmiAudioMode.SURROUND] and window.test.isEnabled(),
+        lambda: audio.speaker_tests == [(HdmiAudioMode.SURROUND, "en")] and window.test.isEnabled(),
     )
     window.close()
     parent.close()

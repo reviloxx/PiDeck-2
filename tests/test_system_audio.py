@@ -1,7 +1,9 @@
 """Tests for PulseAudio-compatible system audio operations."""
 
 import json
+from pathlib import Path
 import subprocess
+import wave
 
 import pytest
 
@@ -390,10 +392,16 @@ def test_play_speaker_test_surround_uses_paplay(monkeypatch, tmp_path) -> None:
             "output:hdmi-surround": {"description": "Digital Surround 5.1 (HDMI)"},
         },
     }]
+    written: list[Path] = []
 
     def run(command, **kwargs):
         commands.append(command)
         if command[0] == "paplay":
+            path = Path(command[2])
+            with wave.open(str(path), "rb") as wav:
+                assert wav.getnchannels() == 6
+                assert wav.getframerate() == 48000
+                assert wav.getnframes() > 48000
             return subprocess.CompletedProcess(command, 0, "", "")
         key = tuple(command[1:])
         if key == ("--format=json", "info"):
@@ -407,8 +415,9 @@ def test_play_speaker_test_surround_uses_paplay(monkeypatch, tmp_path) -> None:
         raise AssertionError(command)
 
     def fake_temp(**kwargs):
-        path = tmp_path / "speaker.wav"
+        path = tmp_path / f"speaker-{len(written)}.wav"
         path.write_bytes(b"")
+        written.append(path)
         handle = type("Handle", (), {"name": str(path)})()
         return type(
             "Temp",
@@ -424,12 +433,12 @@ def test_play_speaker_test_surround_uses_paplay(monkeypatch, tmp_path) -> None:
         "pideck.infrastructure.system_audio.tempfile.NamedTemporaryFile",
         fake_temp,
     )
-    PulseAudioGateway().play_speaker_test(hdmi_mode=HdmiAudioMode.SURROUND)
+    PulseAudioGateway().play_speaker_test(hdmi_mode=HdmiAudioMode.SURROUND, language="en")
     paplay = next(command for command in commands if command[0] == "paplay")
     assert paplay[1] == (
         "--channel-map=front-left,front-right,front-center,lfe,rear-left,rear-right"
     )
-    assert not (tmp_path / "speaker.wav").exists()
+    assert written and not written[0].exists()
 
 
 def test_play_speaker_test_bitstream_uses_stereo_map(monkeypatch, tmp_path) -> None:
@@ -489,9 +498,55 @@ def test_play_speaker_test_bitstream_uses_stereo_map(monkeypatch, tmp_path) -> N
         "pideck.infrastructure.system_audio.tempfile.NamedTemporaryFile",
         fake_temp,
     )
-    PulseAudioGateway().play_speaker_test(hdmi_mode=HdmiAudioMode.BITSTREAM)
+    PulseAudioGateway().play_speaker_test(hdmi_mode=HdmiAudioMode.BITSTREAM, language="de")
     paplay = next(command for command in commands if command[0] == "paplay")
     assert paplay[1] == "--channel-map=front-left,front-right"
+
+
+def test_speaker_test_voices_place_energy_on_announce_channels(tmp_path: Path) -> None:
+    """Spoken Front Left then Center land on Pulse channels 0 and 2."""
+    loud = b"\x00\x40" * 1000
+    out = tmp_path / "mixed.wav"
+    PulseAudioGateway._write_speaker_test_voices(
+        out,
+        channels=6,
+        clips=[(0, loud), (2, loud)],
+    )
+    with wave.open(str(out), "rb") as wav:
+        assert wav.getnchannels() == 6
+        frames = wav.readframes(wav.getnframes())
+    first = frames[: 1000 * 12]
+    for index in range(1000):
+        sample = first[index * 12 : (index + 1) * 12]
+        channels = [int.from_bytes(sample[c * 2 : c * 2 + 2], "little", signed=True) for c in range(6)]
+        assert channels[0] != 0
+        assert channels[1:] == [0, 0, 0, 0, 0]
+    gap = int(48000 * 0.35)
+    second_start = (1000 + gap) * 12
+    second = frames[second_start : second_start + 1000 * 12]
+    assert second
+    for index in range(1000):
+        sample = second[index * 12 : (index + 1) * 12]
+        channels = [int.from_bytes(sample[c * 2 : c * 2 + 2], "little", signed=True) for c in range(6)]
+        assert channels[2] != 0
+        assert channels[0] == 0
+
+
+def test_speaker_test_finds_shipped_english_clips() -> None:
+    """Release assets include the English voice clips for every surround channel."""
+    clips = PulseAudioGateway._speaker_test_clips(
+        "en",
+        (
+            ("front-left", 0),
+            ("front-center", 2),
+            ("front-right", 1),
+            ("rear-right", 5),
+            ("rear-left", 4),
+            ("lfe", 3),
+        ),
+    )
+    assert clips is not None
+    assert len(clips) == 6
 
 
 @pytest.mark.parametrize("volume", [-1, 101, True])

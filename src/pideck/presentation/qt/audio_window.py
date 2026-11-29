@@ -165,7 +165,7 @@ class AudioWindow(WallpaperDialog):
         mode = self._hdmi_mode
 
         def play() -> None:
-            self._gateway.play_speaker_test(hdmi_mode=mode)
+            self._gateway.play_speaker_test(hdmi_mode=mode, language=self._language)
 
         future = self._executor.submit(play)
 

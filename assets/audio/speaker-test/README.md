@@ -1,0 +1,14 @@
+# Speaker-test voice clips
+
+Mono 48 kHz 16-bit PCM WAVs used by Settings → Audio → Test speakers.
+
+Filenames match PulseAudio channel names. Playback order is a room walk
+(front left → center → front right → rear right → rear left → subwoofer).
+
+Regenerate with espeak-ng (example):
+
+```bash
+espeak-ng -v en-us -s 130 -w en/front-left.wav "Front Left"
+espeak-ng -v de -s 130 -w de/front-left.wav "Vorne links"
+# then resample to 48000 Hz if the tool writes another rate
+```

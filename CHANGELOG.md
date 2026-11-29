@@ -4,6 +4,11 @@ Each `## vMAJOR.MINOR.PATCH` section is published as the GitHub release notes
 for that tag and shown in PiDeck under **Settings > About** when the update is
 available. Write for people using PiDeck on a TV; keep it short.
 
+## v0.6.33
+
+- Changed: The Audio speaker test says each speaker position (Front Left,
+  Center, …) on that channel, in English or German.
+
 ## v0.6.32
 
 - Fixed: Surround PCM 5.1 stays on the AVR after boot and app launches, and

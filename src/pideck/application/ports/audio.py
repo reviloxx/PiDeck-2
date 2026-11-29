@@ -70,6 +70,11 @@ class AudioGateway(Protocol):
         """Set the active output volume as a percentage from zero to 100."""
         ...
 
-    def play_speaker_test(self, *, hdmi_mode: HdmiAudioMode = HdmiAudioMode.SURROUND) -> None:
-        """Play sequential test tones on the active output for the chosen mode."""
+    def play_speaker_test(
+        self,
+        *,
+        hdmi_mode: HdmiAudioMode = HdmiAudioMode.SURROUND,
+        language: str = "en",
+    ) -> None:
+        """Announce each speaker position on the active output for the chosen mode."""
         ...
