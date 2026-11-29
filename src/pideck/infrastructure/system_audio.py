@@ -28,6 +28,8 @@ _SPEAKER_TEST_GAP_SECONDS = 0.35
 _CEA_51_MAP = "front-left,front-right,front-center,lfe,rear-left,rear-right"
 # HDMI HDA wire order on many NVIDIA/Intel devices (SMPTE / "film" 5.1).
 _SMPTE_51_MAP = "front-left,front-right,rear-left,rear-right,front-center,lfe"
+# Raspberry Pi vc4 HDMI wire order: same as SMPTE but LFE and Center swapped.
+_PI_HDMI_51_MAP = "front-left,front-right,rear-left,rear-right,lfe,front-center"
 _REMAP_SINK_NAME = "pideck.surround51"
 # Room-walk announce order; clip filenames match these Pulse channel names.
 _SURROUND_ANNOUNCE = (
@@ -345,13 +347,12 @@ class PulseAudioGateway:
         return []
 
     def _apply_surround_channel_layout(self, sink_name: str) -> str:
-        """Expose CEA channel names while feeding SMPTE wire order into HDMI.
+        """Expose CEA channel names while feeding device HDMI wire order.
 
-        HDMI→AVR links (NVIDIA HDA, Intel HDA, and Raspberry Pi vc4) commonly
-        clock SMPTE order on the wire (FL FR RL RR FC LFE) while Pulse labels
-        the ALSA sink as CEA (FL FR FC LFE RL RR). Apps then put Center on slot
-        2, which the AVR plays as Surround Left. A remap sink keeps CEA names
-        for clients and writes the correct master indices.
+        HDMI→AVR links often clock a non-CEA order on the wire while Pulse
+        labels the ALSA sink as CEA (FL FR FC LFE RL RR). Apps then put Center
+        on slot 2 (Surround Left on many AVRs). A remap sink keeps CEA names
+        for clients and writes the correct master indices per platform.
         """
         if sink_name == _REMAP_SINK_NAME:
             return sink_name
@@ -362,14 +363,10 @@ class PulseAudioGateway:
         return self._ensure_surround_remap(master)
 
     def _needs_smpte_hdmi_layout(self, sink_name: str) -> bool:
-        """Return True for 5.1 HDMI sinks that need CEA→SMPTE wire remapping."""
+        """Return True for 5.1 HDMI sinks that need CEA→wire remapping."""
         properties = self._sink_properties(sink_name)
         profile = str(properties.get("device.profile.name", "")).lower()
-        driver = str(properties.get("alsa.driver_name", "")).lower()
-        card = str(properties.get("alsa.card_name", "")).lower()
-        vendor = str(properties.get("device.vendor.name", "")).lower()
-        description = str(properties.get("device.description", "")).lower()
-        blob = f"{driver} {card} {vendor} {description} {sink_name} {profile}".lower()
+        blob = self._sink_identity_blob(sink_name, properties, profile)
         if "surround71" in blob or "7.1" in blob:
             return False
         if "hdmi" not in blob:
@@ -379,6 +376,26 @@ class PulseAudioGateway:
             return True
         channel_map = self._sink_channel_map_names(sink_name)
         return len(channel_map) == 6
+
+    @staticmethod
+    def _sink_identity_blob(sink_name: str, properties: dict[str, object], profile: str = "") -> str:
+        driver = str(properties.get("alsa.driver_name", "")).lower()
+        card = str(properties.get("alsa.card_name", "")).lower()
+        vendor = str(properties.get("device.vendor.name", "")).lower()
+        description = str(properties.get("device.description", "")).lower()
+        return f"{driver} {card} {vendor} {description} {sink_name} {profile}".lower()
+
+    def _is_raspberry_pi_hdmi(self, sink_name: str) -> bool:
+        """Detect vc4 / bcm HDMI sinks that use LFE before Center on the wire."""
+        properties = self._sink_properties(sink_name)
+        blob = self._sink_identity_blob(sink_name, properties)
+        return any(token in blob for token in ("vc4", "bcm2835", "bcm2711", "bcm2712", "raspberry"))
+
+    def _master_channel_map_for_sink(self, sink_name: str) -> str:
+        """Return the HDMI wire-order map for the ALSA master sink."""
+        if self._is_raspberry_pi_hdmi(sink_name):
+            return _PI_HDMI_51_MAP
+        return _SMPTE_51_MAP
 
     def _sink_properties(self, sink_name: str) -> dict[str, object]:
         sinks = self._load_json("list", "sinks")
@@ -391,8 +408,9 @@ class PulseAudioGateway:
         return {}
 
     def _ensure_surround_remap(self, master: str) -> str:
-        """Expose CEA names to apps while feeding SMPTE index order into master."""
+        """Expose CEA names to apps while feeding platform wire order into master."""
         self._unload_pideck_remap()
+        master_map = self._master_channel_map_for_sink(master)
         self._run(
             "load-module",
             "module-remap-sink",
@@ -400,7 +418,7 @@ class PulseAudioGateway:
             f"master={master}",
             "channels=6",
             f"channel_map={_CEA_51_MAP}",
-            f"master_channel_map={_SMPTE_51_MAP}",
+            f"master_channel_map={master_map}",
             "remix=no",
         )
         return _REMAP_SINK_NAME

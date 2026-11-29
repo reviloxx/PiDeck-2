@@ -4,6 +4,11 @@ Each `## vMAJOR.MINOR.PATCH` section is published as the GitHub release notes
 for that tag and shown in PiDeck under **Settings > About** when the update is
 available. Write for people using PiDeck on a TV; keep it short.
 
+## v0.6.38
+
+- Fixed: On Raspberry Pi HDMI, Center and Subwoofer use the Pi wire order
+  (LFE before Center) so those two speakers are no longer swapped.
+
 ## v0.6.37
 
 - Fixed: Raspberry Pi HDMI surround also uses the CEA→SMPTE remap, so Center

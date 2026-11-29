@@ -9,9 +9,9 @@ matching index of the default sink’s channel map and played with
 Playback order is a room walk (front left → center → front right → rear right
 → rear left → subwoofer).
 
-On HDMI→AVR (NVIDIA/Intel HDA and Raspberry Pi vc4), PiDeck installs a
-CEA→SMPTE remap sink so Steam Link, Kodi, and other apps keep standard channel
-names while the wire order is fixed.
+On HDMI→AVR, PiDeck installs a remap sink so apps keep CEA channel names while
+the wire order is fixed: NVIDIA/Intel use classic SMPTE (… FC LFE); Raspberry
+Pi vc4 uses … LFE FC.
 
 Regenerate with espeak-ng (example):
 

@@ -228,8 +228,8 @@ def test_nvidia_surround_installs_cea_to_smpte_remap(monkeypatch) -> None:
     assert ["pactl", "set-default-sink", "pideck.surround51"] in commands
 
 
-def test_raspberry_pi_surround_installs_cea_to_smpte_remap(monkeypatch) -> None:
-    """Raspberry Pi vc4 HDMI also remaps CEA clients onto SMPTE wire order."""
+def test_raspberry_pi_surround_uses_lfe_before_center_wire_map(monkeypatch) -> None:
+    """Pi vc4 HDMI remaps CEA clients onto FL FR RL RR LFE FC wire order."""
     commands: list[list[str]] = []
     sinks = [{
         "name": "alsa_output.platform-hdmi0.hdmi-surround",
@@ -283,6 +283,7 @@ def test_raspberry_pi_surround_installs_cea_to_smpte_remap(monkeypatch) -> None:
     PulseAudioGateway().ensure_hdmi(hdmi_mode=HdmiAudioMode.SURROUND)
     load = next(command for command in commands if command[1:3] == ["load-module", "module-remap-sink"])
     assert "master=alsa_output.platform-hdmi0.hdmi-surround" in load
+    assert "master_channel_map=front-left,front-right,rear-left,rear-right,lfe,front-center" in load
     assert ["pactl", "set-default-sink", "pideck.surround51"] in commands
 
 
