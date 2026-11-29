@@ -4,6 +4,12 @@ Each `## vMAJOR.MINOR.PATCH` section is published as the GitHub release notes
 for that tag and shown in PiDeck under **Settings > About** when the update is
 available. Write for people using PiDeck on a TV; keep it short.
 
+## v0.6.32
+
+- Fixed: Surround PCM 5.1 stays on the AVR after boot and app launches, and
+  Kodi uses Fixed 5.1 so movies are not sent as stereo.
+- Added: Settings → Audio can play a speaker test (each channel in turn).
+
 ## v0.6.31
 
 - Fixed: Home screen backgrounds use subtle dithering so soft gradients look

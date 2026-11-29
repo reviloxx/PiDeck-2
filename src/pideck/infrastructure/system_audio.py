@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
+import struct
 import subprocess
+import tempfile
+import wave
+from pathlib import Path
 from typing import Any
 
 from pideck.application.ports.audio import AudioError, AudioOutput, AudioState, HdmiAudioMode
@@ -14,6 +19,11 @@ _SINK_PREFIX = "sink:"
 _PROFILE_PREFIX = "profile:"
 _HDMI_PORT = re.compile(r"hdmi-(?:stereo|surround71|surround)(?:-(extra\d+))?", re.IGNORECASE)
 _PASSTHROUGH_FORMATS = "pcm;ac3-iec61937;dts-iec61937;eac3-iec61937"
+_SPEAKER_TEST_RATE = 48000
+_SPEAKER_TEST_HZ = 440.0
+_SPEAKER_TEST_SECONDS = 1.0
+_SURROUND_CHANNEL_MAP = "front-left,front-right,front-center,lfe,rear-left,rear-right"
+_STEREO_CHANNEL_MAP = "front-left,front-right"
 
 
 class PulseAudioGateway:
@@ -118,11 +128,86 @@ class PulseAudioGateway:
         if hdmi_mode is HdmiAudioMode.BITSTREAM:
             self._enable_passthrough_formats(sink_name)
 
+    def apply_preferences(
+        self,
+        *,
+        default: str | None,
+        hdmi_mode: HdmiAudioMode = HdmiAudioMode.SURROUND,
+    ) -> None:
+        """Apply a saved default output and HDMI mode, falling back to ensure_hdmi."""
+        if default is not None:
+            try:
+                self.set_output(default, hdmi_mode=hdmi_mode)
+                return
+            except AudioError:
+                pass
+        self.ensure_hdmi(hdmi_mode=hdmi_mode)
+
     def set_volume(self, volume: int) -> None:
         """Set the default output volume without raising it above 100 percent."""
         if type(volume) is not int or not 0 <= volume <= 100:
             raise AudioError("Invalid audio volume")
         self._run("set-sink-volume", "@DEFAULT_SINK@", f"{volume}%")
+
+    def play_speaker_test(self, *, hdmi_mode: HdmiAudioMode = HdmiAudioMode.SURROUND) -> None:
+        """Play sequential tones so each speaker can be verified on an AVR."""
+        self.ensure_hdmi(hdmi_mode=hdmi_mode)
+        channels = 6 if hdmi_mode is HdmiAudioMode.SURROUND else 2
+        channel_map = _SURROUND_CHANNEL_MAP if channels == 6 else _STEREO_CHANNEL_MAP
+        path: Path | None = None
+        try:
+            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as handle:
+                path = Path(handle.name)
+            self._write_speaker_test_wav(path, channels=channels)
+            self._paplay(path, channel_map=channel_map)
+        finally:
+            if path is not None:
+                path.unlink(missing_ok=True)
+
+    def _paplay(self, path: Path, *, channel_map: str) -> None:
+        try:
+            result = subprocess.run(
+                [
+                    "paplay",
+                    f"--channel-map={channel_map}",
+                    str(path),
+                ],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+                env={**os.environ, "LC_ALL": "C"},
+            )
+        except (OSError, subprocess.SubprocessError) as error:
+            raise AudioError("The speaker test could not be played") from error
+        if result.returncode:
+            raise AudioError(result.stderr.strip() or "The speaker test could not be played")
+
+    @staticmethod
+    def _write_speaker_test_wav(path: Path, *, channels: int) -> None:
+        """Write sequential per-channel sine tones as a multi-channel WAV."""
+        if channels not in (2, 6):
+            raise AudioError("Unsupported speaker test layout")
+        frames_per_tone = int(_SPEAKER_TEST_RATE * _SPEAKER_TEST_SECONDS)
+        format_frame = struct.Struct("<" + "h" * channels)
+        silence = (0,) * channels
+        chunks: list[bytes] = []
+        for active in range(channels):
+            for index in range(frames_per_tone):
+                sample = int(
+                    0.4
+                    * 32767
+                    * math.sin(2.0 * math.pi * _SPEAKER_TEST_HZ * index / _SPEAKER_TEST_RATE)
+                )
+                frame = list(silence)
+                frame[active] = sample
+                chunks.append(format_frame.pack(*frame))
+        with wave.open(str(path), "wb") as wav:
+            wav.setnchannels(channels)
+            wav.setsampwidth(2)
+            wav.setframerate(_SPEAKER_TEST_RATE)
+            wav.writeframes(b"".join(chunks))
 
     def _resolve_sink(self, identifier: str) -> str:
         sink_name = identifier[len(_SINK_PREFIX) :]

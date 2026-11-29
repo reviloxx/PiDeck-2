@@ -33,6 +33,8 @@ class Audio:
         self.current = "sink:one"
         self.volume = 50
         self.last_mode: HdmiAudioMode | None = None
+        self.applied: list[tuple[str | None, HdmiAudioMode]] = []
+        self.speaker_tests: list[HdmiAudioMode] = []
 
     def inspect(self, *, hdmi_mode: HdmiAudioMode = HdmiAudioMode.SURROUND) -> AudioState:
         self.last_mode = hdmi_mode
@@ -57,8 +59,22 @@ class Audio:
     def ensure_hdmi(self, *, hdmi_mode: HdmiAudioMode = HdmiAudioMode.SURROUND) -> None:
         self.last_mode = hdmi_mode
 
+    def apply_preferences(
+        self,
+        *,
+        default: str | None,
+        hdmi_mode: HdmiAudioMode = HdmiAudioMode.SURROUND,
+    ) -> None:
+        self.applied.append((default, hdmi_mode))
+        self.last_mode = hdmi_mode
+        if default is not None:
+            self.current = default
+
     def set_volume(self, volume: int) -> None:
         self.volume = volume
+
+    def play_speaker_test(self, *, hdmi_mode: HdmiAudioMode = HdmiAudioMode.SURROUND) -> None:
+        self.speaker_tests.append(hdmi_mode)
 
 
 def _wait(application: QApplication, condition) -> None:
@@ -113,6 +129,38 @@ def test_hdmi_mode_change_is_persisted(application: QApplication, tmp_path: Path
     window._apply_mode(bitstream)
     _wait(application, lambda: preferences.load().hdmi_mode is HdmiAudioMode.BITSTREAM)
     assert audio.last_mode is HdmiAudioMode.BITSTREAM
+    window.close()
+    parent.close()
+
+
+def test_refresh_applies_saved_preferences(application: QApplication, tmp_path: Path) -> None:
+    """Opening Audio applies saved HDMI mode and default before inspecting."""
+    parent = QWidget()
+    audio = Audio()
+    preferences = AudioPreferencesStore(tmp_path / "audio.yaml")
+    preferences.save(default="sink:two", hdmi_mode=HdmiAudioMode.SURROUND)
+    window = AudioWindow(audio, preferences, DEFAULT_THEME, "en", parent)
+    window.show()
+    _wait(application, lambda: window.output.isEnabled() and audio.applied)
+    assert audio.applied == [("sink:two", HdmiAudioMode.SURROUND)]
+    assert window.output.currentData() == "sink:two"
+    window.close()
+    parent.close()
+
+
+def test_speaker_test_button_invokes_gateway(application: QApplication, tmp_path: Path) -> None:
+    """Test speakers plays tones through the injected gateway."""
+    parent = QWidget()
+    audio = Audio()
+    preferences = AudioPreferencesStore(tmp_path / "audio.yaml")
+    window = AudioWindow(audio, preferences, DEFAULT_THEME, "en", parent)
+    window.show()
+    _wait(application, lambda: window.test.isEnabled())
+    window.test.click()
+    _wait(
+        application,
+        lambda: audio.speaker_tests == [HdmiAudioMode.SURROUND] and window.test.isEnabled(),
+    )
     window.close()
     parent.close()
 

@@ -57,6 +57,19 @@ class AudioGateway(Protocol):
         """Promote the default sink for the chosen HDMI mode."""
         ...
 
+    def apply_preferences(
+        self,
+        *,
+        default: str | None,
+        hdmi_mode: HdmiAudioMode = HdmiAudioMode.SURROUND,
+    ) -> None:
+        """Apply a saved default output and HDMI mode to the running session."""
+        ...
+
     def set_volume(self, volume: int) -> None:
         """Set the active output volume as a percentage from zero to 100."""
+        ...
+
+    def play_speaker_test(self, *, hdmi_mode: HdmiAudioMode = HdmiAudioMode.SURROUND) -> None:
+        """Play sequential test tones on the active output for the chosen mode."""
         ...

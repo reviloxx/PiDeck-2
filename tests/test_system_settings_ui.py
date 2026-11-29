@@ -13,6 +13,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QComboBox, QFrame, QLabel, QProxyStyle, QPushButton, QStyle, QWidget
 
 from pideck.application.ports.input import InputAction, InputEvent
+from pideck.infrastructure.audio_preferences import AudioPreferencesStore
 from pideck.infrastructure.config.defaults import DEFAULT_THEME
 from pideck.infrastructure.config.parser import YamlConfigurationParser
 from pideck.presentation.qt.audio_window import AudioWindow
@@ -239,13 +240,24 @@ def test_appearance_row_mouse_click_still_only_moves_focus(application: QApplica
 @pytest.mark.parametrize(("width", "height"), [(800, 600), (1280, 720), (1920, 1080), (2560, 1440)])
 @pytest.mark.parametrize("language", ["en", "de"])
 def test_system_panels_are_centered_responsive_and_unclipped(
-    application: QApplication, kind: str, width: int, height: int, language: str,
+    application: QApplication,
+    kind: str,
+    width: int,
+    height: int,
+    language: str,
+    tmp_path: Path,
 ) -> None:
     """Controls fit smaller screens and stay width-limited on large displays."""
     parent = QWidget()
     agent = Agent()
     if kind == "audio":
-        window = AudioWindow(Audio(), DEFAULT_THEME, language, parent)
+        window = AudioWindow(
+            Audio(),
+            AudioPreferencesStore(tmp_path / "audio.yaml"),
+            DEFAULT_THEME,
+            language,
+            parent,
+        )
         ready = lambda: window.output.isEnabled()
     elif kind == "display":
         window = DisplayWindow(Display(), DEFAULT_THEME, language, parent)
@@ -259,9 +271,10 @@ def test_system_panels_are_centered_responsive_and_unclipped(
     else:
         window = NetworkWindow(FakeNetwork(), DEFAULT_THEME, language, parent)
         ready = lambda: window.networks.count() == 1
-    window.resize(width, height)
+    window.setFixedSize(width, height)
     window.show()
     _wait(application, ready)
+    application.processEvents()
     QTest.qWait(10)
     panel = window.findChild(QFrame, "system_settings_panel")
     assert panel is not None
@@ -330,7 +343,9 @@ def test_bluetooth_gamepad_navigation_follows_button_rows(application: QApplicat
     parent.close()
 
 
-def test_audio_labels_and_slider_use_the_selected_theme(application: QApplication) -> None:
+def test_audio_labels_and_slider_use_the_selected_theme(
+    application: QApplication, tmp_path: Path,
+) -> None:
     """Audio controls remain readable in both dark and light themes."""
     light = replace(DEFAULT_THEME, colors={
         **DEFAULT_THEME.colors,
@@ -341,13 +356,19 @@ def test_audio_labels_and_slider_use_the_selected_theme(application: QApplicatio
         "focus": "#00665f",
         "muted_text": "#3e505e",
     })
-    for theme in (DEFAULT_THEME, light):
+    for index, theme in enumerate((DEFAULT_THEME, light)):
         parent = QWidget()
-        window = AudioWindow(Audio(), theme, "en", parent)
+        window = AudioWindow(
+            Audio(),
+            AudioPreferencesStore(tmp_path / f"audio-{index}.yaml"),
+            theme,
+            "en",
+            parent,
+        )
         window.show()
         _wait(application, lambda: window.output.isEnabled())
         labels = [label for label in window.findChildren(QLabel) if label.objectName() == "settings_label"]
-        assert len(labels) == 2
+        assert len(labels) == 3
         assert all(label.palette().color(QPalette.ColorRole.WindowText).name() == theme.colors["text"] for label in labels)
         assert (
             window.volume.palette().color(QPalette.ColorRole.Window)

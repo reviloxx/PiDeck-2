@@ -10,6 +10,7 @@ from PySide6.QtCore import QEvent, QObject, QSignalBlocker, QTimer, Qt, Signal
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import (
     QApplication,
+    QHBoxLayout,
     QLabel,
     QPushButton,
     QSlider,
@@ -33,6 +34,7 @@ class AudioWindow(WallpaperDialog):
     """Inspect and adjust host audio without blocking the Qt event loop."""
 
     operation_finished = Signal(object)
+    test_finished = Signal(object)
 
     def __init__(
         self,
@@ -89,6 +91,12 @@ class AudioWindow(WallpaperDialog):
         self.volume.setSingleStep(5)
         self.volume.installEventFilter(self)
         layout.addWidget(self.volume)
+
+        test_row = QHBoxLayout()
+        test_row.addStretch(1)
+        self.test = add_action_button(self, test_row, tr(language, "audio_test"))
+        self.test.installEventFilter(self)
+        layout.addLayout(test_row)
         layout.addStretch()
 
         self.refresh = add_action_button(self, frame.footer, tr(language, "audio_refresh"))
@@ -102,15 +110,19 @@ class AudioWindow(WallpaperDialog):
         self.mode.activated.connect(self._apply_mode)
         self.output.activated.connect(self._apply_output)
         self.volume.valueChanged.connect(self._volume_changed)
+        self.test.clicked.connect(self._play_speaker_test)
         self.refresh.clicked.connect(self._refresh)
         self.back.clicked.connect(self.reject)
         self.operation_finished.connect(self._finish_operation)
+        self.test_finished.connect(self._finish_speaker_test)
         self.finished.connect(self._finish)
         apply_theme(self, theme)
         self._refresh()
 
     def _controls(self) -> list[QWidget]:
         controls: list[QWidget] = [self.mode, self.output, self.volume]
+        if self.test.isEnabled():
+            controls.append(self.test)
         controls.extend(control for control in (self.refresh, self.back) if control.isEnabled())
         return [control for control in controls if control.isEnabled() or control is self.volume]
 
@@ -120,6 +132,7 @@ class AudioWindow(WallpaperDialog):
         self.mode.setEnabled(False)
         self.output.setEnabled(False)
         self.volume.setEnabled(False)
+        self.test.setEnabled(False)
         self.refresh.setEnabled(False)
         future = self._executor.submit(operation)
 
@@ -134,12 +147,55 @@ class AudioWindow(WallpaperDialog):
 
         def inspect() -> AudioState:
             try:
-                self._hdmi_mode = self._preferences.load().hdmi_mode
+                saved = self._preferences.load()
             except AudioError:
                 self._hdmi_mode = HdmiAudioMode.SURROUND
-            return self._gateway.inspect(hdmi_mode=self._hdmi_mode)
+                return self._gateway.inspect(hdmi_mode=self._hdmi_mode)
+            self._hdmi_mode = saved.hdmi_mode
+            self._gateway.apply_preferences(default=saved.default, hdmi_mode=saved.hdmi_mode)
+            return self._gateway.inspect(hdmi_mode=saved.hdmi_mode)
 
         self._submit(inspect)
+
+    def _play_speaker_test(self) -> None:
+        self._volume_timer.stop()
+        self._focus_before_operation = self.focusWidget()
+        set_status(self.status, tr(self._language, "audio_test_playing"))
+        self.test.setEnabled(False)
+        mode = self._hdmi_mode
+
+        def play() -> None:
+            self._gateway.play_speaker_test(hdmi_mode=mode)
+
+        future = self._executor.submit(play)
+
+        def finish(result: Future[None]) -> None:
+            if not self._closed:
+                self.test_finished.emit(result)
+
+        future.add_done_callback(finish)
+
+    def _finish_speaker_test(self, future: Future[None]) -> None:
+        if self._closed:
+            return
+        self.test.setEnabled(True)
+        try:
+            future.result()
+        except AudioError as error:
+            set_status(self.status, tr(self._language, "audio_error", message=str(error)), error=True)
+        except Exception:
+            _LOGGER.exception("Unexpected speaker test failure")
+            set_status(
+                self.status,
+                tr(self._language, "audio_error", message=tr(self._language, "audio_unavailable")),
+                error=True,
+            )
+        else:
+            set_status(self.status, "")
+        focus = self._focus_before_operation
+        if focus not in self._controls():
+            focus = self.test
+        focus.setFocus(Qt.FocusReason.OtherFocusReason)
 
     def _finish_operation(self, future: Future[AudioState]) -> None:
         if self._closed:
@@ -149,6 +205,7 @@ class AudioWindow(WallpaperDialog):
             state = future.result()
         except AudioError as error:
             set_status(self.status, tr(self._language, "audio_error", message=str(error)), error=True)
+            self.test.setEnabled(True)
             self.refresh.setFocus(Qt.FocusReason.OtherFocusReason)
             return
         except Exception:
@@ -158,6 +215,7 @@ class AudioWindow(WallpaperDialog):
                 tr(self._language, "audio_error", message=tr(self._language, "audio_unavailable")),
                 error=True,
             )
+            self.test.setEnabled(True)
             self.refresh.setFocus(Qt.FocusReason.OtherFocusReason)
             return
         self._outputs = state.outputs
@@ -188,6 +246,7 @@ class AudioWindow(WallpaperDialog):
         self.mode.setEnabled(True)
         self.output.setEnabled(True)
         self.volume.setEnabled(True)
+        self.test.setEnabled(True)
         focus = self._focus_before_operation
         if focus not in self._controls():
             focus = self.mode

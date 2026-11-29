@@ -965,18 +965,22 @@ def main(arguments: Sequence[str] | None = None) -> int:
         entry = catalog_by_id.get(application_definition.identifier)
         if entry is not None:
             user_defaults.apply(entry)
+        try:
+            hdmi_mode = audio_preferences.load().hdmi_mode
+        except AudioError:
+            hdmi_mode = HdmiAudioMode.SURROUND
+        try:
+            audio_gateway.ensure_hdmi(hdmi_mode=hdmi_mode)
+        except AudioError as error:
+            dependencies.logger.warning(
+                "Unable to prepare HDMI audio for %s: %s",
+                application_definition.identifier,
+                error,
+            )
         if application_definition.identifier == "kodi":
             disable_kodi_cec()
             configure_kodi_keymap()
             configure_kodi_acceleration()
-            try:
-                hdmi_mode = audio_preferences.load().hdmi_mode
-            except AudioError:
-                hdmi_mode = HdmiAudioMode.SURROUND
-            try:
-                audio_gateway.ensure_hdmi(hdmi_mode=hdmi_mode)
-            except AudioError as error:
-                dependencies.logger.warning("Unable to prepare HDMI audio for Kodi: %s", error)
             configure_kodi_audio(hdmi_mode=hdmi_mode)
         if application_definition.identifier == "youtube":
             configure_red_without_input_devices()
@@ -1632,6 +1636,20 @@ def main(arguments: Sequence[str] | None = None) -> int:
     window.settings_requested.connect(handle_settings_request)
     window.shutdown_requested.connect(handle_shutdown_request)
     display_gateway.restore_saved_async()
+
+    def restore_audio_preferences() -> None:
+        """Promote the saved HDMI mode/output after the session audio server is up."""
+        try:
+            saved = audio_preferences.load()
+            audio_gateway.apply_preferences(default=saved.default, hdmi_mode=saved.hdmi_mode)
+        except AudioError as error:
+            dependencies.logger.warning("Unable to restore HDMI audio preferences: %s", error)
+
+    threading.Thread(
+        target=restore_audio_preferences,
+        name="pideck-audio-restore",
+        daemon=True,
+    ).start()
 
     class DisplayRecoveryBridge(QObject):
         """Marshal forced display recovery onto the Qt thread for fullscreen."""
