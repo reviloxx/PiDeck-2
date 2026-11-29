@@ -21,6 +21,16 @@ HDMI-1 connected primary 1920x1080+0+0
 DP-1 disconnected
 """
 
+PROP_WITH_BROADCAST_RGB = """\
+Screen 0: minimum 320 x 200, current 1920 x 1080, maximum 8192 x 8192
+HDMI-1 connected primary 1920x1080+0+0
+	Broadcast RGB: Automatic
+		supported: Automatic, Full, Limited 16:235
+   1920x1080     60.00*+  59.94
+   1280x720      60.00
+DP-1 disconnected
+"""
+
 
 def test_display_confirmation_timeout_is_ten_seconds() -> None:
     """Keep the watchdog confirmation interval at the requested threshold."""
@@ -35,6 +45,9 @@ def display(tmp_path: Path, monkeypatch):
         '#!/bin/sh\n'
         'echo "$*" >> "$XRANDR_LOG"\n'
         'if [ "$1" = "--query" ]; then printf "%s" "$XRANDR_QUERY"; exit 0; fi\n'
+        'if [ "$1" = "--prop" ] || [ "$1" = "--properties" ]; then\n'
+        '  printf "%s" "${XRANDR_PROP:-}"; exit 0\n'
+        'fi\n'
         'if [ "$XRANDR_DELAY" = "1" ] && [ "$4" = "1280x720" ]; then sleep 0.3; fi\n'
         'if [ "$XRANDR_FAIL" = "1" ] && [ "$4" = "1280x720" ]; then exit 1; fi\n'
         'exit 0\n'
@@ -45,6 +58,7 @@ def display(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("XDG_SESSION_TYPE", "x11")
     monkeypatch.setenv("XRANDR_LOG", str(tmp_path / "commands"))
     monkeypatch.setenv("XRANDR_QUERY", QUERY)
+    monkeypatch.setenv("XRANDR_PROP", "")
     monkeypatch.setenv("PYTHONPATH", str(Path(__file__).resolve().parents[1] / "src"))
     monkeypatch.setattr(x11_display, "_TIMEOUT", 1.0)
     preferences = DisplayPreferences(tmp_path / "display.yaml")
@@ -261,6 +275,37 @@ def test_reassert_active_force_reapplies_matching_mode_and_primary(display) -> N
     text = log.read_text()
     assert "--output HDMI-1 --mode 1920x1080 --rate 60.00 --primary" in text
     assert "--output HDMI-1 --brightness 0.90" in text
+    assert "Broadcast RGB" not in text
+
+
+def test_outputs_supporting_broadcast_rgb_parses_prop_blocks() -> None:
+    """Only connected outputs that advertise Broadcast RGB are selected."""
+    assert x11_display._outputs_supporting_broadcast_rgb(PROP_WITH_BROADCAST_RGB) == frozenset({"HDMI-1"})
+    assert x11_display._outputs_supporting_broadcast_rgb(QUERY) == frozenset()
+
+
+def test_restore_and_reassert_set_broadcast_rgb_full_when_present(display, monkeypatch) -> None:
+    """Pi vc4 exposes Broadcast RGB; restore and reassert force Full range."""
+    gateway, preferences, log = display
+    monkeypatch.setenv("XRANDR_PROP", PROP_WITH_BROADCAST_RGB)
+    preferences.save("HDMI-1", DisplayMode("1920x1080", "60.00"))
+    log.write_text("")
+    gateway.restore_saved()
+    assert '--output HDMI-1 --set Broadcast RGB Full' in log.read_text()
+    log.write_text("")
+    gateway.reassert_active(force=True)
+    assert '--output HDMI-1 --set Broadcast RGB Full' in log.read_text()
+
+
+def test_restore_saved_async_forces_full_range_without_preferences(display, monkeypatch) -> None:
+    """First boot has no display.yaml but must still set Broadcast RGB Full."""
+    gateway, preferences, log = display
+    assert not preferences.path.exists()
+    monkeypatch.setenv("XRANDR_PROP", PROP_WITH_BROADCAST_RGB)
+    log.write_text("")
+    gateway.restore_saved_async()
+    assert gateway._startup_ready.wait(3)
+    assert '--output HDMI-1 --set Broadcast RGB Full' in log.read_text()
 
 
 def test_reassert_active_without_force_only_sets_primary_when_mode_matches(display) -> None:

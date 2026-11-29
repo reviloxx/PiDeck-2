@@ -25,6 +25,7 @@ _TIMEOUT = 10.0
 _DEFAULT_BRIGHTNESS = 100
 _MIN_BRIGHTNESS = 10
 _MAX_BRIGHTNESS = 100
+_BROADCAST_RGB = "Broadcast RGB"
 
 
 def _validate(output: str, mode: DisplayMode) -> None:
@@ -112,6 +113,36 @@ def _primary_name(text: str) -> str | None:
         if "primary" in fields[1:]:
             return fields[0]
     return None
+
+
+def _outputs_supporting_broadcast_rgb(text: str) -> frozenset[str]:
+    """Return connected outputs that expose the Broadcast RGB connector property.
+
+    vc4 (Raspberry Pi) advertises this for HDMI; many NVIDIA/Intel setups do not.
+    CEA/TV modes default to limited range (16–235); Full forces PC-range 0–255.
+    """
+    supported: set[str] = set()
+    current: str | None = None
+    has_prop = False
+    for line in text.splitlines():
+        if line and not line[0].isspace():
+            if current is not None and has_prop:
+                supported.add(current)
+            fields = line.split()
+            current = (
+                fields[0]
+                if len(fields) >= 2 and fields[1] == "connected" and _OUTPUT.fullmatch(fields[0])
+                else None
+            )
+            has_prop = False
+            continue
+        if current is None:
+            continue
+        if line.lstrip().startswith(f"{_BROADCAST_RGB}:"):
+            has_prop = True
+    if current is not None and has_prop:
+        supported.add(current)
+    return frozenset(supported)
 
 
 class DisplayPreferences:
@@ -319,6 +350,26 @@ class X11DisplayGateway:
                 raise DisplayError("Invalid display output or mode")
             self._run("--output", name, "--brightness", f"{value:.2f}")
 
+    def _apply_full_range_rgb(self, output_names: tuple[str, ...] | None = None) -> None:
+        """Force full-range RGB on connectors that expose Broadcast RGB (Pi vc4 HDMI).
+
+        No-op when the property is absent so NVIDIA/x86 and other drivers are unchanged.
+        Failures are logged and ignored so a stubborn panel cannot block restore.
+        """
+        try:
+            supported = _outputs_supporting_broadcast_rgb(self._run("--prop"))
+        except DisplayError:
+            _LOGGER.debug("Unable to query XRandR properties for Broadcast RGB", exc_info=True)
+            return
+        names = output_names if output_names is not None else tuple(sorted(supported))
+        for name in names:
+            if name not in supported or not _OUTPUT.fullmatch(name):
+                continue
+            try:
+                self._run("--output", name, "--set", _BROADCAST_RGB, "Full")
+            except DisplayError:
+                _LOGGER.debug("Unable to set Broadcast RGB Full on %s", name, exc_info=True)
+
     def get_brightness(self) -> int:
         """Return the persisted software brightness percent."""
         return self._preferences.load_brightness()
@@ -390,7 +441,7 @@ class X11DisplayGateway:
                 self._active_change = None
 
     def restore_saved(self) -> None:
-        """Restore saved modes and software brightness on active X11 outputs."""
+        """Restore saved modes, software brightness, and full-range RGB on active X11 outputs."""
         preferences = self._preferences.load()
         brightness = self._preferences.load_brightness()
         outputs = {output.name: output for output in self._inspect()}
@@ -403,7 +454,9 @@ class X11DisplayGateway:
                 continue
             if output.current != mode:
                 self._apply(name, mode)
-        self._apply_brightness(brightness, tuple(outputs))
+        names = tuple(outputs)
+        self._apply_brightness(brightness, names)
+        self._apply_full_range_rgb(names)
         if unavailable:
             raise DisplayError(f"Saved display modes are unavailable for: {', '.join(unavailable)}")
 
@@ -412,7 +465,8 @@ class X11DisplayGateway:
 
         Forced reassert re-runs xrandr even when the mode already matches so NVIDIA
         can retrain HDMI after a late TV power-on behind an always-on AVR. Connected
-        outputs without a CRTC are included so recovery can enable them.
+        outputs without a CRTC are included so recovery can enable them. Full-range
+        RGB is re-applied when Broadcast RGB is available (Pi CEA modes).
         """
         if self._change_in_progress():
             _LOGGER.info("Skipping display reassert while a mode change is in progress")
@@ -448,18 +502,25 @@ class X11DisplayGateway:
                 self._apply(output.name, mode, primary=is_primary)
             elif is_primary:
                 self._run("--output", output.name, "--primary")
-        self._apply_brightness(brightness, tuple(output.name for output in outputs))
+        names = tuple(output.name for output in outputs)
+        self._apply_brightness(brightness, names)
+        self._apply_full_range_rgb(names)
         self._restore_error = None
 
     def restore_saved_async(self) -> None:
-        """Restore saved modes off the UI thread before allowing new changes."""
-        if not self._preferences.path.exists():
-            return
+        """Restore saved modes off the UI thread before allowing new changes.
+
+        Always runs so first boot (no display.yaml) still forces full-range RGB
+        on connectors that expose Broadcast RGB.
+        """
         self._startup_ready.clear()
 
         def restore() -> None:
             try:
-                self.restore_saved()
+                if self._preferences.path.exists():
+                    self.restore_saved()
+                else:
+                    self._apply_full_range_rgb()
                 self._restore_error = None
             except DisplayError as error:
                 _LOGGER.warning("Unable to restore display settings: %s", error)

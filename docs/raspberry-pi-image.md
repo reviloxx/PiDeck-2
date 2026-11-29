@@ -328,7 +328,10 @@ minimum storage capacity. On a Pi 5, verify:
   auto-login without an Imager-provisioned account.
 - HDMI video and audio (Pi 5 Xorg uses `99-pideck-vc4.conf` so modesetting
   binds to the vc4 display GPU); Ethernet or configured Wi-Fi; keyboard and
-  controller navigation and hot-plug behavior.
+  controller navigation and hot-plug behavior. On CEA/TV modes vc4 defaults to
+  limited-range RGB (16–235); PiDeck forces `Broadcast RGB` Full at session
+  start and on display reassert so contrast matches a full-range PC source on
+  the same TV input.
 - Argon ONE V5 case: front USB 2.0 and 3.5mm audio/mic (image bakes
   `dtoverlay=dwc2,dr_mode=host` and `usb_max_current_enable=1` into
   `/boot/firmware/config.txt`; a full USB-C power cycle may be needed once).

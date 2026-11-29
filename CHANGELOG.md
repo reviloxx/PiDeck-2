@@ -4,6 +4,12 @@ Each `## vMAJOR.MINOR.PATCH` section is published as the GitHub release notes
 for that tag and shown in PiDeck under **Settings > About** when the update is
 available. Write for people using PiDeck on a TV; keep it short.
 
+## v0.6.34
+
+- Fixed: On Raspberry Pi HDMI (CEA/TV modes), PiDeck forces full-range RGB so
+  the launcher contrast matches a PC source on the same TV input instead of
+  looking washed out.
+
 ## v0.6.33
 
 - Changed: The Audio speaker test says each speaker position (Front Left,
