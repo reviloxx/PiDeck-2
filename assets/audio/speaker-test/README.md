@@ -2,13 +2,15 @@
 
 Mono 48 kHz 16-bit PCM WAVs used by Settings → Audio → Test speakers.
 
-Filenames match PulseAudio channel names. Each clip is played as mono with
-`paplay --channel-map=<name>` so routing follows the (corrected) sink map.
+Filenames match PulseAudio channel names. Each clip is expanded onto the
+matching index of the default sink’s channel map and played with
+`paplay --no-remix --no-remap`.
+
 Playback order is a room walk (front left → center → front right → rear right
 → rear left → subwoofer).
 
-On NVIDIA/Intel HDA HDMI, PiDeck also sets the sink channel map to SMPTE wire
-order so Steam Link, Kodi, and other apps stop putting Center on Surround Left.
+On NVIDIA/Intel HDA HDMI, PiDeck installs a CEA→SMPTE remap sink so Steam Link,
+Kodi, and other apps keep standard channel names while the wire order is fixed.
 
 Regenerate with espeak-ng (example):
 

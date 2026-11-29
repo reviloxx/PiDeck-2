@@ -4,6 +4,12 @@ Each `## vMAJOR.MINOR.PATCH` section is published as the GitHub release notes
 for that tag and shown in PiDeck under **Settings > About** when the update is
 available. Write for people using PiDeck on a TV; keep it short.
 
+## v0.6.36
+
+- Fixed: Surround channel routing on NVIDIA/Intel HDMI uses a CEA→SMPTE remap
+  sink, and the speaker test plays each voice on the correct channel index so
+  Center is not stuck on Surround Left.
+
 ## v0.6.35
 
 - Fixed: Surround PCM on NVIDIA/Intel HDMI maps channels correctly again, so

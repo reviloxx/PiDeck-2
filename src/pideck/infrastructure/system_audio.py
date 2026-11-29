@@ -107,6 +107,11 @@ class PulseAudioGateway:
             outputs = all_sinks
         if current_volume is None or current is None:
             raise AudioError("No active audio output is available")
+        if isinstance(default, str) and default == _REMAP_SINK_NAME:
+            remap = AudioOutput(f"{_SINK_PREFIX}{default}", default, "Digital Surround 5.1 (HDMI)")
+            if remap.identifier not in {output.identifier for output in outputs}:
+                outputs = [remap, *outputs]
+            current = remap.identifier
         identifiers = {output.identifier for output in outputs}
         if current not in identifiers:
             if hdmi_sinks:
@@ -186,24 +191,39 @@ class PulseAudioGateway:
         hdmi_mode: HdmiAudioMode = HdmiAudioMode.SURROUND,
         language: str = "en",
     ) -> None:
-        """Announce each speaker by Pulse channel name on the corrected default sink."""
+        """Announce each speaker on the matching sink channel index (no mono remix)."""
         self.ensure_hdmi(hdmi_mode=hdmi_mode)
+        info = self._load_json("info")
+        if not isinstance(info, dict):
+            raise AudioError("The audio service returned invalid data")
+        sink_name = info.get("default_sink_name")
+        if not isinstance(sink_name, str) or not sink_name:
+            raise AudioError("No active audio output is available")
+        channel_map = self._sink_channel_map_names(sink_name)
+        if not channel_map:
+            raise AudioError("The active output has no channel map")
         announce = _SURROUND_ANNOUNCE if hdmi_mode is HdmiAudioMode.SURROUND else _STEREO_ANNOUNCE
         directory = self._speaker_test_directory(language)
+        map_argument = ",".join(channel_map)
         for index, channel in enumerate(announce):
             if index and _SPEAKER_TEST_GAP_SECONDS > 0:
                 self._sleep(_SPEAKER_TEST_GAP_SECONDS)
+            slot = self._channel_index(channel_map, channel)
+            if slot is None:
+                raise AudioError(f"The active output has no {channel} channel")
+            mono = b""
             if directory is not None:
                 clip = directory / f"{channel}.wav"
                 if clip.is_file():
-                    self._paplay_on_channel(clip, channel)
-                    continue
+                    mono = self._read_mono_pcm(clip)
+            if not mono:
+                mono = self._mono_tone_pcm()
             path: Path | None = None
             try:
                 with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as handle:
                     path = Path(handle.name)
-                self._write_mono_tone_wav(path)
-                self._paplay_on_channel(path, channel)
+                self._write_indexed_channel_wav(path, channels=len(channel_map), active=slot, mono=mono)
+                self._paplay_indexed(path, channel_map=map_argument)
             finally:
                 if path is not None:
                     path.unlink(missing_ok=True)
@@ -212,35 +232,28 @@ class PulseAudioGateway:
     def _sleep(seconds: float) -> None:
         time.sleep(seconds)
 
-    def _paplay_on_channel(self, path: Path, channel: str) -> None:
-        """Play a mono WAV routed to one named Pulse channel (and side-* fallback)."""
-        candidates = [channel]
-        side = _REAR_TO_SIDE.get(channel)
-        if side is not None:
-            candidates.append(side)
-        last_error = "The speaker test could not be played"
-        for name in candidates:
-            try:
-                result = subprocess.run(
-                    [
-                        "paplay",
-                        "--channels=1",
-                        f"--channel-map={name}",
-                        str(path),
-                    ],
-                    stdin=subprocess.DEVNULL,
-                    capture_output=True,
-                    text=True,
-                    timeout=30,
-                    check=False,
-                    env={**os.environ, "LC_ALL": "C"},
-                )
-            except (OSError, subprocess.SubprocessError) as error:
-                raise AudioError("The speaker test could not be played") from error
-            if result.returncode == 0:
-                return
-            last_error = result.stderr.strip() or last_error
-        raise AudioError(last_error)
+    def _paplay_indexed(self, path: Path, *, channel_map: str) -> None:
+        """Play a multi-channel WAV with a 1:1 index map (no remix/remap)."""
+        try:
+            result = subprocess.run(
+                [
+                    "paplay",
+                    f"--channel-map={channel_map}",
+                    "--no-remix",
+                    "--no-remap",
+                    str(path),
+                ],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+                env={**os.environ, "LC_ALL": "C"},
+            )
+        except (OSError, subprocess.SubprocessError) as error:
+            raise AudioError("The speaker test could not be played") from error
+        if result.returncode:
+            raise AudioError(result.stderr.strip() or "The speaker test could not be played")
 
     @staticmethod
     def _speaker_test_directory(language: str) -> Path | None:
@@ -257,8 +270,16 @@ class PulseAudioGateway:
         return None
 
     @staticmethod
-    def _write_mono_tone_wav(path: Path) -> None:
-        """Write a short mono sine tone used when a voice clip is missing."""
+    def _read_mono_pcm(path: Path) -> bytes:
+        with wave.open(str(path), "rb") as wav:
+            if wav.getnchannels() != 1 or wav.getsampwidth() != 2:
+                raise AudioError("Speaker test clip must be mono 16-bit PCM")
+            if wav.getframerate() != _SPEAKER_TEST_RATE:
+                raise AudioError("Speaker test clip sample rate mismatch")
+            return wav.readframes(wav.getnframes())
+
+    @staticmethod
+    def _mono_tone_pcm() -> bytes:
         frames = int(_SPEAKER_TEST_RATE * _SPEAKER_TEST_SECONDS)
         samples = array.array("h")
         for index in range(frames):
@@ -269,30 +290,75 @@ class PulseAudioGateway:
                     * math.sin(2.0 * math.pi * _SPEAKER_TEST_HZ * index / _SPEAKER_TEST_RATE)
                 )
             )
+        return samples.tobytes()
+
+    @staticmethod
+    def _write_indexed_channel_wav(
+        path: Path,
+        *,
+        channels: int,
+        active: int,
+        mono: bytes,
+    ) -> None:
+        """Write multi-channel PCM with mono samples only on ``active``."""
+        if channels < 1 or not 0 <= active < channels:
+            raise AudioError("Invalid speaker test channel")
+        samples = array.array("h")
+        samples.frombytes(mono)
+        output = array.array("h")
+        for sample in samples:
+            for channel in range(channels):
+                output.append(sample if channel == active else 0)
         with wave.open(str(path), "wb") as wav:
-            wav.setnchannels(1)
+            wav.setnchannels(channels)
             wav.setsampwidth(2)
             wav.setframerate(_SPEAKER_TEST_RATE)
-            wav.writeframes(samples.tobytes())
+            wav.writeframes(output.tobytes())
+
+    @staticmethod
+    def _channel_index(channel_map: list[str], channel: str) -> int | None:
+        aliases = [channel]
+        side = _REAR_TO_SIDE.get(channel)
+        if side is not None:
+            aliases.append(side)
+        for alias in aliases:
+            try:
+                return channel_map.index(alias)
+            except ValueError:
+                continue
+        return None
+
+    def _sink_channel_map_names(self, sink_name: str) -> list[str]:
+        sinks = self._load_json("list", "sinks")
+        if not isinstance(sinks, list):
+            raise AudioError("The audio service returned invalid data")
+        for sink in sinks:
+            if not isinstance(sink, dict) or sink.get("name") != sink_name:
+                continue
+            raw = sink.get("channel_map")
+            if isinstance(raw, list):
+                names = [str(item) for item in raw if isinstance(item, str) and item]
+                if names:
+                    return names
+            if isinstance(raw, str) and raw.strip():
+                return [part.strip() for part in raw.split(",") if part.strip()]
+        return []
 
     def _apply_surround_channel_layout(self, sink_name: str) -> str:
-        """Align Pulse labels with HDMI wire order so every app routes correctly.
+        """Expose CEA channel names while feeding SMPTE wire order into HDA HDMI.
 
-        HDA HDMI (NVIDIA/Intel) often clocks SMPTE order on the wire while Pulse
-        labels the sink as CEA. Clients then put Center on slot 2, which the AVR
-        plays as Surround Left. Relabel to SMPTE, or install a remap sink.
+        NVIDIA/Intel HDMI often clocks SMPTE (FL FR RL RR FC LFE) on the wire
+        while Pulse labels the ALSA sink as CEA. A remap sink keeps app-facing
+        CEA names (Steam Link, Kodi) and writes the correct master indices.
+        ``set-sink-channel-map`` alone is unreliable on ALSA HDMI sinks.
         """
         if sink_name == _REMAP_SINK_NAME:
             return sink_name
-        if not self._needs_smpte_hdmi_layout(sink_name):
+        master = self._unwrap_remap_sink(sink_name) or sink_name
+        if not self._needs_smpte_hdmi_layout(master):
             self._unload_pideck_remap()
-            return sink_name
-        try:
-            self._run("set-sink-channel-map", sink_name, _SMPTE_51_MAP)
-        except AudioError:
-            return self._ensure_surround_remap(sink_name)
-        self._unload_pideck_remap()
-        return sink_name
+            return master
+        return self._ensure_surround_remap(master)
 
     def _needs_smpte_hdmi_layout(self, sink_name: str) -> bool:
         """Return True for HDA/NVIDIA HDMI sinks that commonly use SMPTE wire order."""
