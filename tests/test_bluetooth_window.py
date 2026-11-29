@@ -6,10 +6,12 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
-from PySide6.QtCore import QEventLoop, QObject, QTimer, Signal
+from PySide6.QtCore import QEvent, QEventLoop, QObject, QTimer, Qt, Signal
+from PySide6.QtGui import QKeyEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QWidget
 
+from pideck.application.bluetooth_items import BluetoothAction, available_actions
 from pideck.application.ports.bluetooth import BluetoothDevice, BluetoothError, BluetoothState, PairingRequest
 from pideck.application.ports.input import InputAction, InputEvent
 from pideck.infrastructure.config.defaults import DEFAULT_THEME
@@ -120,6 +122,21 @@ def _wait(application: QApplication, condition) -> None:
     pytest.fail("Bluetooth operation did not complete")
 
 
+def _ready(window: BluetoothWindow) -> bool:
+    return window._state is not None and window.devices.count() == 1 and window.devices.isEnabled()
+
+
+def test_available_actions_for_bluetooth_device_states() -> None:
+    """Pair, connect, and disconnect are mutually exclusive by device state."""
+    available = BluetoothDevice("/d", "Pad", paired=False, connected=False)
+    paired = BluetoothDevice("/d", "Pad", paired=True, connected=False)
+    connected = BluetoothDevice("/d", "Pad", paired=True, connected=True)
+    assert available_actions(available) == (BluetoothAction.PAIR,)
+    assert available_actions(paired) == (BluetoothAction.CONNECT,)
+    assert available_actions(connected) == (BluetoothAction.DISCONNECT,)
+    assert available_actions(available, busy=True) == ()
+
+
 @pytest.mark.parametrize("confirm", [False, True])
 @with_qt_event_loop
 def test_pairing_requires_explicit_controller_confirmation(application: QApplication, confirm: bool) -> None:
@@ -129,7 +146,12 @@ def test_pairing_requires_explicit_controller_confirmation(application: QApplica
     gateway = Gateway(agent)
     window = BluetoothWindow(gateway, agent, DEFAULT_THEME, "en", parent)
     window.show()
-    _wait(application, lambda: window.pair.isEnabled())
+    _wait(application, lambda: _ready(window))
+    window.activate_selected()
+    application.processEvents()
+    dialog = window.dialog
+    assert dialog is not None
+    assert dialog.actions() == ("pair",)
 
     def answer() -> None:
         assert window._pair_dialog is not None
@@ -138,13 +160,96 @@ def test_pairing_requires_explicit_controller_confirmation(application: QApplica
         window.handle_input(InputEvent(InputAction.ACTIVATE, "gamepad"))
 
     QTimer.singleShot(20, answer)
-    window.pair.click()
+    dialog.choose(BluetoothAction.PAIR)
     _wait(application, lambda: window._busy is None)
     assert gateway.paired is confirm
-    if not confirm:
-        assert "Pairing rejected" in window.status.text()
+    if confirm:
+        assert window.dialog is dialog and dialog.actions() == ("connect",)
+    else:
+        assert "Pairing rejected" in dialog.status.text()
     window.close()
     assert agent.closed
+    parent.close()
+
+
+def test_bluetooth_window_opens_options_on_single_click(application: QApplication) -> None:
+    """Clicking a device opens its options menu without pairing."""
+    parent = QWidget()
+    agent = Agent()
+    gateway = Gateway(agent)
+    window = BluetoothWindow(gateway, agent, DEFAULT_THEME, "en", parent)
+    window.show()
+    _wait(application, lambda: _ready(window))
+    assert window.dialog is None
+    window.devices.itemClicked.emit(window.devices.item(0))
+    application.processEvents()
+    assert window.dialog is not None
+    assert window.dialog.actions() == ("pair",)
+    assert window.dialog.isVisible()
+    assert not window.dialog.buttons[0].autoDefault()
+    assert not gateway.paired
+    window.dialog.reject()
+    window.close()
+    parent.close()
+
+
+def test_bluetooth_window_enter_does_not_auto_pair(application: QApplication) -> None:
+    """Enter that opens the menu must not also press Pair via Qt default-button handling."""
+    parent = QWidget()
+    agent = Agent()
+    gateway = Gateway(agent)
+    window = BluetoothWindow(gateway, agent, DEFAULT_THEME, "en", parent)
+    window.show()
+    _wait(application, lambda: _ready(window))
+    window.devices.setFocus()
+    window.devices.itemActivated.emit(window.devices.item(0))
+    application.processEvents()
+    dialog = window.dialog
+    assert dialog is not None and dialog.isVisible()
+    assert not dialog.buttons[0].autoDefault() and not dialog.buttons[0].isDefault()
+    QApplication.sendEvent(
+        dialog.buttons[0],
+        QKeyEvent(QEvent.Type.KeyRelease, Qt.Key.Key_Return, Qt.KeyboardModifier.NoModifier),
+    )
+    application.processEvents()
+    assert window.dialog is dialog and dialog.isVisible()
+    assert not gateway.paired
+    dialog.reject()
+    window.close()
+    parent.close()
+
+
+def test_bluetooth_window_connects_and_disconnects_with_controller(application: QApplication) -> None:
+    """Controller Activate opens the menu; connect and disconnect stay in the dialog."""
+    parent = QWidget()
+    agent = Agent()
+    gateway = Gateway(agent)
+    gateway.paired = True
+    window = BluetoothWindow(gateway, agent, DEFAULT_THEME, "en", parent)
+    window.show()
+    _wait(application, lambda: _ready(window))
+    assert "Paired" in window.devices.item(0).text()
+    window.devices.setFocus()
+    window.handle_input(InputEvent(InputAction.ACTIVATE, "gamepad"))
+    application.processEvents()
+    dialog = window.dialog
+    assert dialog is not None
+    assert dialog.actions() == ("connect",)
+    assert dialog.state.text() == "Paired"
+    dialog.choose(BluetoothAction.CONNECT)
+    _wait(application, lambda: gateway.connected and window._busy is None)
+    assert window.dialog is dialog and dialog.isVisible()
+    assert dialog.actions() == ("disconnect",)
+    assert dialog.state.text() == "Connected"
+    assert "Connected" in window.devices.item(0).text()
+    dialog.choose(BluetoothAction.DISCONNECT)
+    _wait(application, lambda: not gateway.connected and window._busy is None)
+    assert dialog.actions() == ("connect",)
+    assert dialog.state.text() == "Paired"
+    window.handle_input(InputEvent(InputAction.BACK, "gamepad"))
+    application.processEvents()
+    assert window.dialog is None and window.isVisible()
+    window.close()
     parent.close()
 
 
@@ -176,7 +281,7 @@ def test_unavailable_bluetooth_can_be_retried(application: QApplication) -> None
     _wait(application, lambda: "No adapter" in window.status.text())
     assert window.width() <= 1280 and window.height() <= 720
     assert window.refresh.isEnabled()
-    assert not window.pair.isEnabled()
+    assert window.dialog is None
     window.close()
     parent.close()
 
@@ -193,7 +298,7 @@ def test_pairing_input_is_validated_and_cleared(
     agent = Agent()
     window = BluetoothWindow(Gateway(agent), agent, DEFAULT_THEME, "en", parent)
     window.show()
-    _wait(application, lambda: window.pair.isEnabled())
+    _wait(application, lambda: _ready(window))
     window._request_pairing_input(PairingRequest(kind))
     dialog = window._pair_dialog
     assert isinstance(dialog, WirelessKeyDialog)
@@ -212,7 +317,7 @@ def test_pairing_pin_keyboard_accepts_gamepad_input(application: QApplication) -
     agent = Agent()
     window = BluetoothWindow(Gateway(agent), agent, DEFAULT_THEME, "en", parent)
     window.show()
-    _wait(application, lambda: window.pair.isEnabled())
+    _wait(application, lambda: _ready(window))
     window._request_pairing_input(PairingRequest("pin"))
     dialog = window._pair_dialog
     assert isinstance(dialog, WirelessKeyDialog)

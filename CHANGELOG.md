@@ -4,6 +4,11 @@ Each `## vMAJOR.MINOR.PATCH` section is published as the GitHub release notes
 for that tag and shown in PiDeck under **Settings > About** when the update is
 available. Write for people using PiDeck on a TV; keep it short.
 
+## v0.6.27
+
+- Changed: Bluetooth settings work like Drives — pick a device to open Pair,
+  Connect, or Disconnect, with only Enable/Disable and Discover under the list.
+
 ## v0.6.26
 
 - Added: YouTube TV loads uBlock Origin Lite for best-effort ad blocking.
