@@ -4,6 +4,12 @@ Each `## vMAJOR.MINOR.PATCH` section is published as the GitHub release notes
 for that tag and shown in PiDeck under **Settings > About** when the update is
 available. Write for people using PiDeck on a TV; keep it short.
 
+## v0.6.39
+
+- Fixed: Surround PCM on Raspberry Pi uses the CEA-861 wire map
+  (FL FR LFE FC RL RR) on the real HDMI sink, and Settings → Audio only lists
+  that sink (no remapped duplicate entries).
+
 ## v0.6.38
 
 - Fixed: On Raspberry Pi HDMI, Center and Subwoofer use the Pi wire order

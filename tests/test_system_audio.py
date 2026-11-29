@@ -134,9 +134,7 @@ def test_surround_mode_promotes_stereo_to_51_same_port(monkeypatch) -> None:
                 },
             }]
             return subprocess.CompletedProcess(command, 0, "", "")
-        if key[0] == "load-module" and key[1] == "module-remap-sink":
-            return subprocess.CompletedProcess(command, 0, "42", "")
-        if key == ("set-default-sink", "pideck.surround51"):
+        if key[0] == "set-sink-channel-map":
             return subprocess.CompletedProcess(command, 0, "", "")
         if key == ("set-default-sink", "alsa_output.pci-hdmi.hdmi-surround-extra1"):
             return subprocess.CompletedProcess(command, 0, "", "")
@@ -153,8 +151,8 @@ def test_surround_mode_promotes_stereo_to_51_same_port(monkeypatch) -> None:
     assert not any(command[1] == "set-sink-formats" for command in commands)
 
 
-def test_nvidia_surround_installs_cea_to_smpte_remap(monkeypatch) -> None:
-    """NVIDIA HDA HDMI gets a remap sink so apps keep CEA names on SMPTE wire order."""
+def test_nvidia_surround_labels_smpte_wire_map(monkeypatch) -> None:
+    """NVIDIA HDA HDMI labels the real sink as SMPTE 5.1 wire order."""
     commands: list[list[str]] = []
     sinks = [{
         "name": "alsa_output.pci-nvidia.hdmi-surround",
@@ -198,38 +196,99 @@ def test_nvidia_surround_installs_cea_to_smpte_remap(monkeypatch) -> None:
             return subprocess.CompletedProcess(command, 0, json.dumps(cards), "")
         if key == ("--format=json", "list", "modules"):
             return subprocess.CompletedProcess(command, 0, "[]", "")
-        if key[0] == "load-module" and key[1] == "module-remap-sink":
-            sinks[:] = [{
-                "name": "pideck.surround51",
-                "description": "Digital Surround 5.1 (HDMI)",
-                "volume": {"a": {"value": 65536}},
-                "channel_map": [
-                    "front-left",
-                    "front-right",
-                    "front-center",
-                    "lfe",
-                    "rear-left",
-                    "rear-right",
-                ],
-                "properties": {},
-            }]
-            return subprocess.CompletedProcess(command, 0, "42", "")
-        if key == ("set-default-sink", "pideck.surround51"):
+        if key == (
+            "set-sink-channel-map",
+            "alsa_output.pci-nvidia.hdmi-surround",
+            "front-left,front-right,rear-left,rear-right,front-center,lfe",
+        ):
             return subprocess.CompletedProcess(command, 0, "", "")
         raise AssertionError(command)
 
     monkeypatch.setattr("pideck.infrastructure.system_audio.subprocess.run", run)
     PulseAudioGateway().ensure_hdmi(hdmi_mode=HdmiAudioMode.SURROUND)
-    load = next(command for command in commands if command[1:3] == ["load-module", "module-remap-sink"])
-    assert "sink_name=pideck.surround51" in load
-    assert "master=alsa_output.pci-nvidia.hdmi-surround" in load
-    assert "channel_map=front-left,front-right,front-center,lfe,rear-left,rear-right" in load
-    assert "master_channel_map=front-left,front-right,rear-left,rear-right,front-center,lfe" in load
-    assert ["pactl", "set-default-sink", "pideck.surround51"] in commands
+    assert [
+        "pactl",
+        "set-sink-channel-map",
+        "alsa_output.pci-nvidia.hdmi-surround",
+        "front-left,front-right,rear-left,rear-right,front-center,lfe",
+    ] in commands
+    assert not any(command[1:3] == ["load-module", "module-remap-sink"] for command in commands)
 
 
-def test_raspberry_pi_surround_uses_lfe_before_center_wire_map(monkeypatch) -> None:
-    """Pi vc4 HDMI remaps CEA clients onto FL FR RL RR LFE FC wire order."""
+
+def test_inspect_hides_pideck_surround_remap(monkeypatch) -> None:
+    """Audioausgabe lists the ALSA HDMI sink, not pideck.surround51."""
+    sinks = [
+        {
+            "name": "alsa_output.platform-hdmi0.hdmi-surround",
+            "description": "Built-in Audio Digital Surround 5.1 (HDMI)",
+            "volume": {"a": {"value": 40000}},
+            "channel_map": [
+                "front-left",
+                "front-right",
+                "lfe",
+                "front-center",
+                "rear-left",
+                "rear-right",
+            ],
+            "properties": {
+                "alsa.card": "0",
+                "alsa.driver_name": "vc4-hdmi",
+                "device.profile.name": "output:hdmi-surround",
+            },
+        },
+        {
+            "name": "pideck.surround51",
+            "description": "Digital Surround 5.1 (HDMI)",
+            "volume": {"a": {"value": 50000}},
+            "channel_map": [
+                "front-left",
+                "front-right",
+                "front-center",
+                "lfe",
+                "rear-left",
+                "rear-right",
+            ],
+            "properties": {},
+        },
+    ]
+    cards = [{
+        "index": 0,
+        "name": "alsa_card.platform-hdmi0",
+        "active_profile": "output:hdmi-surround",
+        "profiles": {
+            "output:hdmi-surround": {"description": "Digital Surround 5.1 (HDMI)"},
+        },
+    }]
+    modules = [{
+        "index": 42,
+        "name": "module-remap-sink",
+        "argument": "sink_name=pideck.surround51 master=alsa_output.platform-hdmi0.hdmi-surround",
+    }]
+
+    def run(command, **kwargs):
+        key = tuple(command[1:])
+        if key == ("--format=json", "info"):
+            return subprocess.CompletedProcess(
+                command, 0, json.dumps({"default_sink_name": "pideck.surround51"}), "",
+            )
+        if key == ("--format=json", "list", "sinks"):
+            return subprocess.CompletedProcess(command, 0, json.dumps(sinks), "")
+        if key == ("--format=json", "list", "cards"):
+            return subprocess.CompletedProcess(command, 0, json.dumps(cards), "")
+        if key == ("--format=json", "list", "modules"):
+            return subprocess.CompletedProcess(command, 0, json.dumps(modules), "")
+        raise AssertionError(command)
+
+    monkeypatch.setattr("pideck.infrastructure.system_audio.subprocess.run", run)
+    state = PulseAudioGateway().inspect(hdmi_mode=HdmiAudioMode.SURROUND)
+    assert state.current == "sink:alsa_output.platform-hdmi0.hdmi-surround"
+    assert all("pideck.surround51" not in output.identifier for output in state.outputs)
+    assert state.volume == 76
+
+
+def test_raspberry_pi_surround_labels_cea861_wire_map(monkeypatch) -> None:
+    """Pi vc4 HDMI labels the real sink as FL FR LFE FC RL RR (CEA-861 6ch)."""
     commands: list[list[str]] = []
     sinks = [{
         "name": "alsa_output.platform-hdmi0.hdmi-surround",
@@ -273,18 +332,23 @@ def test_raspberry_pi_surround_uses_lfe_before_center_wire_map(monkeypatch) -> N
             return subprocess.CompletedProcess(command, 0, json.dumps(cards), "")
         if key == ("--format=json", "list", "modules"):
             return subprocess.CompletedProcess(command, 0, "[]", "")
-        if key[0] == "load-module" and key[1] == "module-remap-sink":
-            return subprocess.CompletedProcess(command, 0, "42", "")
-        if key == ("set-default-sink", "pideck.surround51"):
+        if key == (
+            "set-sink-channel-map",
+            "alsa_output.platform-hdmi0.hdmi-surround",
+            "front-left,front-right,lfe,front-center,rear-left,rear-right",
+        ):
             return subprocess.CompletedProcess(command, 0, "", "")
         raise AssertionError(command)
 
     monkeypatch.setattr("pideck.infrastructure.system_audio.subprocess.run", run)
     PulseAudioGateway().ensure_hdmi(hdmi_mode=HdmiAudioMode.SURROUND)
-    load = next(command for command in commands if command[1:3] == ["load-module", "module-remap-sink"])
-    assert "master=alsa_output.platform-hdmi0.hdmi-surround" in load
-    assert "master_channel_map=front-left,front-right,rear-left,rear-right,lfe,front-center" in load
-    assert ["pactl", "set-default-sink", "pideck.surround51"] in commands
+    assert [
+        "pactl",
+        "set-sink-channel-map",
+        "alsa_output.platform-hdmi0.hdmi-surround",
+        "front-left,front-right,lfe,front-center,rear-left,rear-right",
+    ] in commands
+    assert not any(command[1:3] == ["load-module", "module-remap-sink"] for command in commands)
 
 
 def test_bitstream_mode_promotes_and_sets_formats(monkeypatch) -> None:
@@ -388,9 +452,7 @@ def test_ensure_hdmi_surround_promotes_stereo_default(monkeypatch) -> None:
                 },
             }]
             return subprocess.CompletedProcess(command, 0, "", "")
-        if key[0] == "load-module" and key[1] == "module-remap-sink":
-            return subprocess.CompletedProcess(command, 0, "42", "")
-        if key == ("set-default-sink", "pideck.surround51"):
+        if key[0] == "set-sink-channel-map":
             return subprocess.CompletedProcess(command, 0, "", "")
         if key == ("set-default-sink", "alsa_output.pci-hdmi.hdmi-surround"):
             return subprocess.CompletedProcess(command, 0, "", "")
@@ -401,7 +463,7 @@ def test_ensure_hdmi_surround_promotes_stereo_default(monkeypatch) -> None:
     assert [
         "pactl", "set-card-profile", "alsa_card.pci-hdmi", "output:hdmi-surround",
     ] in commands
-    assert ["pactl", "set-default-sink", "pideck.surround51"] in commands
+    assert ["pactl", "set-default-sink", "alsa_output.pci-hdmi.hdmi-surround"] in commands
 
 
 def test_apply_preferences_uses_saved_output(monkeypatch) -> None:
@@ -448,9 +510,7 @@ def test_apply_preferences_uses_saved_output(monkeypatch) -> None:
                 },
             }]
             return subprocess.CompletedProcess(command, 0, "", "")
-        if key[0] == "load-module" and key[1] == "module-remap-sink":
-            return subprocess.CompletedProcess(command, 0, "42", "")
-        if key == ("set-default-sink", "pideck.surround51"):
+        if key[0] == "set-sink-channel-map":
             return subprocess.CompletedProcess(command, 0, "", "")
         if key == ("set-default-sink", "alsa_output.pci-hdmi.hdmi-surround-extra1"):
             return subprocess.CompletedProcess(command, 0, "", "")
@@ -512,9 +572,7 @@ def test_apply_preferences_falls_back_when_saved_output_missing(monkeypatch) -> 
                 },
             }]
             return subprocess.CompletedProcess(command, 0, "", "")
-        if key[0] == "load-module" and key[1] == "module-remap-sink":
-            return subprocess.CompletedProcess(command, 0, "42", "")
-        if key == ("set-default-sink", "pideck.surround51"):
+        if key[0] == "set-sink-channel-map":
             return subprocess.CompletedProcess(command, 0, "", "")
         if key == ("set-default-sink", "alsa_output.pci-hdmi.hdmi-surround"):
             return subprocess.CompletedProcess(command, 0, "", "")

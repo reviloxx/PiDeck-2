@@ -9,9 +9,10 @@ matching index of the default sink’s channel map and played with
 Playback order is a room walk (front left → center → front right → rear right
 → rear left → subwoofer).
 
-On HDMI→AVR, PiDeck installs a remap sink so apps keep CEA channel names while
-the wire order is fixed: NVIDIA/Intel use classic SMPTE (… FC LFE); Raspberry
-Pi vc4 uses … LFE FC.
+On HDMI→AVR, PiDeck relabels the real surround sink to the hardware wire order
+(`pactl set-sink-channel-map`) so apps remix by name: NVIDIA/Intel use SMPTE
+(FL FR RL RR FC LFE); Raspberry Pi vc4 uses CEA-861 6ch (FL FR LFE FC RL RR).
+Any fallback remap sink stays hidden from Settings → Audio.
 
 Regenerate with espeak-ng (example):
 

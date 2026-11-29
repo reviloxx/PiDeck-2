@@ -24,12 +24,12 @@ _SPEAKER_TEST_RATE = 48000
 _SPEAKER_TEST_HZ = 440.0
 _SPEAKER_TEST_SECONDS = 1.0
 _SPEAKER_TEST_GAP_SECONDS = 0.35
-# Client-facing CEA 5.1 names (what Steam Link / Kodi / paplay expect).
+# Client-facing CEA / WAV 5.1 names (Steam Link, Kodi, paplay).
 _CEA_51_MAP = "front-left,front-right,front-center,lfe,rear-left,rear-right"
 # HDMI HDA wire order on many NVIDIA/Intel devices (SMPTE / "film" 5.1).
 _SMPTE_51_MAP = "front-left,front-right,rear-left,rear-right,front-center,lfe"
-# Raspberry Pi vc4 HDMI wire order: same as SMPTE but LFE and Center swapped.
-_PI_HDMI_51_MAP = "front-left,front-right,rear-left,rear-right,lfe,front-center"
+# Raspberry Pi vc4 HDMI / CEA-861 6ch PCM wire order (kernel + Pi forum consensus).
+_PI_HDMI_51_MAP = "front-left,front-right,lfe,front-center,rear-left,rear-right"
 _REMAP_SINK_NAME = "pideck.surround51"
 # Room-walk announce order; clip filenames match these Pulse channel names.
 _SURROUND_ANNOUNCE = (
@@ -84,17 +84,30 @@ class PulseAudioGateway:
         if not isinstance(info, dict) or not isinstance(sinks, list) or not isinstance(cards, list):
             raise AudioError("The audio service returned invalid data")
         default = info.get("default_sink_name")
+        display_default = default
+        if isinstance(default, str) and default == _REMAP_SINK_NAME:
+            display_default = self._unwrap_remap_sink(default) or default
         all_sinks: list[AudioOutput] = []
         hdmi_sinks: list[AudioOutput] = []
         covered_ports: set[tuple[str, str]] = set()
         current: str | None = None
         current_volume: int | None = None
+        remap_volume: int | None = None
         for sink in sinks:
+            if not isinstance(sink, dict):
+                continue
+            name = sink.get("name")
+            if name == _REMAP_SINK_NAME:
+                _, remap_volume = self._parse_sink(sink)
+                continue
             output, volume = self._parse_sink(sink)
             all_sinks.append(output)
-            if output.name == default:
+            if output.name == display_default or output.name == default:
                 current = output.identifier
-                current_volume = volume
+                if output.name == default or remap_volume is None:
+                    current_volume = volume
+                else:
+                    current_volume = remap_volume
             if not self._sink_is_hdmi(sink):
                 continue
             hdmi_sinks.append(output)
@@ -102,6 +115,12 @@ class PulseAudioGateway:
             card_name = self._sink_card_name(sink, cards)
             if port is not None and card_name is not None:
                 covered_ports.add((card_name, port))
+        if (
+            isinstance(default, str)
+            and default == _REMAP_SINK_NAME
+            and remap_volume is not None
+        ):
+            current_volume = remap_volume
         profile_outputs = self._inactive_hdmi_profiles(cards, covered_ports, hdmi_mode)
         if hdmi_sinks or profile_outputs:
             outputs = hdmi_sinks + profile_outputs
@@ -109,11 +128,6 @@ class PulseAudioGateway:
             outputs = all_sinks
         if current_volume is None or current is None:
             raise AudioError("No active audio output is available")
-        if isinstance(default, str) and default == _REMAP_SINK_NAME:
-            remap = AudioOutput(f"{_SINK_PREFIX}{default}", default, "Digital Surround 5.1 (HDMI)")
-            if remap.identifier not in {output.identifier for output in outputs}:
-                outputs = [remap, *outputs]
-            current = remap.identifier
         identifiers = {output.identifier for output in outputs}
         if current not in identifiers:
             if hdmi_sinks:
@@ -135,6 +149,8 @@ class PulseAudioGateway:
             sink_name = self._activate_profile(identifier)
         elif identifier.startswith(_SINK_PREFIX):
             sink_name = self._resolve_sink(identifier)
+            if sink_name == _REMAP_SINK_NAME:
+                sink_name = self._unwrap_remap_sink(sink_name) or sink_name
         else:
             raise AudioError("Invalid audio output")
         sink_name = self._promote_hdmi(sink_name, hdmi_mode) or sink_name
@@ -347,23 +363,29 @@ class PulseAudioGateway:
         return []
 
     def _apply_surround_channel_layout(self, sink_name: str) -> str:
-        """Expose CEA channel names while feeding device HDMI wire order.
+        """Label the real HDMI sink with the device wire order (no extra UI sinks).
 
-        HDMI→AVR links often clock a non-CEA order on the wire while Pulse
-        labels the ALSA sink as CEA (FL FR FC LFE RL RR). Apps then put Center
-        on slot 2 (Surround Left on many AVRs). A remap sink keeps CEA names
-        for clients and writes the correct master indices per platform.
+        Pulse often presents HDMI 5.1 as WAV/CEA order while the hardware clocks
+        a different layout (Pi: FL FR LFE FC RL RR; many HDA: SMPTE). Relabel the
+        ALSA sink so apps remix by name onto the correct slots. Fall back to a
+        hidden remap sink only if ``set-sink-channel-map`` is rejected.
         """
-        if sink_name == _REMAP_SINK_NAME:
-            return sink_name
         master = self._unwrap_remap_sink(sink_name) or sink_name
-        if not self._needs_smpte_hdmi_layout(master):
+        if master == _REMAP_SINK_NAME:
+            return sink_name
+        if not self._needs_hdmi_wire_relabel(master):
             self._unload_pideck_remap()
             return master
-        return self._ensure_surround_remap(master)
+        wire_map = self._wire_channel_map_for_sink(master)
+        try:
+            self._run("set-sink-channel-map", master, wire_map)
+        except AudioError:
+            return self._ensure_surround_remap(master, wire_map)
+        self._unload_pideck_remap()
+        return master
 
-    def _needs_smpte_hdmi_layout(self, sink_name: str) -> bool:
-        """Return True for 5.1 HDMI sinks that need CEA→wire remapping."""
+    def _needs_hdmi_wire_relabel(self, sink_name: str) -> bool:
+        """Return True for 5.1 HDMI sinks that need wire-order channel labels."""
         properties = self._sink_properties(sink_name)
         profile = str(properties.get("device.profile.name", "")).lower()
         blob = self._sink_identity_blob(sink_name, properties, profile)
@@ -371,11 +393,9 @@ class PulseAudioGateway:
             return False
         if "hdmi" not in blob:
             return False
-        # Any Digital Surround 5.1 HDMI sink — Pi vc4, NVIDIA/Intel HDA, etc.
         if "surround" in blob:
             return True
-        channel_map = self._sink_channel_map_names(sink_name)
-        return len(channel_map) == 6
+        return len(self._sink_channel_map_names(sink_name)) == 6
 
     @staticmethod
     def _sink_identity_blob(sink_name: str, properties: dict[str, object], profile: str = "") -> str:
@@ -386,13 +406,16 @@ class PulseAudioGateway:
         return f"{driver} {card} {vendor} {description} {sink_name} {profile}".lower()
 
     def _is_raspberry_pi_hdmi(self, sink_name: str) -> bool:
-        """Detect vc4 / bcm HDMI sinks that use LFE before Center on the wire."""
+        """Detect vc4 / bcm HDMI sinks (CEA-861 6ch: FL FR LFE FC RL RR)."""
         properties = self._sink_properties(sink_name)
         blob = self._sink_identity_blob(sink_name, properties)
-        return any(token in blob for token in ("vc4", "bcm2835", "bcm2711", "bcm2712", "raspberry"))
+        return any(
+            token in blob
+            for token in ("vc4", "bcm2835", "bcm2711", "bcm2712", "raspberry", "platform-hdmi")
+        )
 
-    def _master_channel_map_for_sink(self, sink_name: str) -> str:
-        """Return the HDMI wire-order map for the ALSA master sink."""
+    def _wire_channel_map_for_sink(self, sink_name: str) -> str:
+        """Return the HDMI PCM wire-order map for the ALSA sink."""
         if self._is_raspberry_pi_hdmi(sink_name):
             return _PI_HDMI_51_MAP
         return _SMPTE_51_MAP
@@ -407,10 +430,9 @@ class PulseAudioGateway:
                 return props if isinstance(props, dict) else {}
         return {}
 
-    def _ensure_surround_remap(self, master: str) -> str:
-        """Expose CEA names to apps while feeding platform wire order into master."""
+    def _ensure_surround_remap(self, master: str, wire_map: str) -> str:
+        """Hidden fallback: CEA-named sink feeding ``wire_map`` indices on master."""
         self._unload_pideck_remap()
-        master_map = self._master_channel_map_for_sink(master)
         self._run(
             "load-module",
             "module-remap-sink",
@@ -418,7 +440,7 @@ class PulseAudioGateway:
             f"master={master}",
             "channels=6",
             f"channel_map={_CEA_51_MAP}",
-            f"master_channel_map={master_map}",
+            f"master_channel_map={wire_map}",
             "remix=no",
         )
         return _REMAP_SINK_NAME
