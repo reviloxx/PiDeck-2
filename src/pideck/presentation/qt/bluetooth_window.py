@@ -91,19 +91,14 @@ class BluetoothWindow(WallpaperDialog):
         self.devices.setObjectName("settings_applications")
         self.devices.installEventFilter(self)
         layout.addWidget(self.devices, stretch=1)
-        top = QHBoxLayout()
-        top.addStretch()
-        self.power = self._button(top, "bluetooth_enable")
-        self.scan = self._button(top, "bluetooth_scan")
-        layout.addLayout(top)
-        self.refresh = self._button(frame.footer, "bluetooth_refresh")
+        self.power = self._button(frame.footer, "bluetooth_enable")
+        self.scan = self._button(frame.footer, "bluetooth_scan")
         self.back = self._button(frame.footer, "back", back=True)
         self.devices.currentItemChanged.connect(self._selection_changed)
         self.devices.itemClicked.connect(lambda _item: self.activate_selected())
         self.devices.itemActivated.connect(lambda _item: self.activate_selected())
         self.power.clicked.connect(self._toggle_power)
         self.scan.clicked.connect(self._discover)
-        self.refresh.clicked.connect(lambda: self._run("inspect", self._gateway.inspect))
         self.back.clicked.connect(self.reject)
         self._agent.on_request(self._request_pairing_input)
         self._agent.on_notice(self._show_pairing_notice)
@@ -256,7 +251,7 @@ class BluetoothWindow(WallpaperDialog):
         if self.devices.isEnabled() and self.devices.count():
             self.devices.setFocus(Qt.FocusReason.OtherFocusReason)
             return
-        for button in (self.power, self.scan, self.refresh, self.back):
+        for button in (self.power, self.scan, self.back):
             if button.isEnabled():
                 button.setFocus(Qt.FocusReason.OtherFocusReason)
                 return
@@ -270,7 +265,6 @@ class BluetoothWindow(WallpaperDialog):
         self.devices.setEnabled(powered)
         self.power.setEnabled(ready)
         self.scan.setEnabled(powered)
-        self.refresh.setEnabled(self._busy is None)
 
     def _refresh_dialog(self) -> None:
         dialog = self.dialog
@@ -424,7 +418,7 @@ class BluetoothWindow(WallpaperDialog):
             QApplication.sendEvent(focus, QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier))
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
-        """Navigate between the device list, power/scan row, and footer."""
+        """Navigate between the device list and Enable/Discover/Back."""
         if event.type() == QEvent.Type.KeyPress and isinstance(event, QKeyEvent):
             key = event.key()
             if watched is self.devices and key in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and not event.isAutoRepeat():
@@ -432,7 +426,7 @@ class BluetoothWindow(WallpaperDialog):
                 return True
             rows = [
                 [widget for widget in row if widget.isEnabled()]
-                for row in ((self.devices,), (self.power, self.scan), (self.refresh, self.back))
+                for row in ((self.devices,), (self.power, self.scan, self.back))
             ]
             rows = [row for row in rows if row]
             if watched is self.devices and key == Qt.Key.Key_Down and self.devices.currentRow() < self.devices.count() - 1:

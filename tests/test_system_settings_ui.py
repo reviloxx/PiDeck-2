@@ -323,7 +323,7 @@ def test_display_confirmation_buttons_fit_and_support_horizontal_navigation(appl
 
 
 def test_bluetooth_gamepad_navigation_follows_button_rows(application: QApplication) -> None:
-    """Directional navigation follows list, power/scan, then refresh/back."""
+    """Directional navigation follows list, then Enable / Discover / Back."""
     parent = QWidget()
     agent = Agent()
     window = BluetoothWindow(Gateway(agent), agent, DEFAULT_THEME, "en", parent)
@@ -334,11 +334,8 @@ def test_bluetooth_gamepad_navigation_follows_button_rows(application: QApplicat
     assert window.focusWidget() is window.power
     window.handle_input(InputEvent(InputAction.RIGHT, "gamepad"))
     assert window.focusWidget() is window.scan
-    window.handle_input(InputEvent(InputAction.DOWN, "gamepad"))
-    # Column index is preserved: scan is column 1, so the footer lands on Back.
+    window.handle_input(InputEvent(InputAction.RIGHT, "gamepad"))
     assert window.focusWidget() is window.back
-    window.handle_input(InputEvent(InputAction.LEFT, "gamepad"))
-    assert window.focusWidget() is window.refresh
     window.close()
     parent.close()
 

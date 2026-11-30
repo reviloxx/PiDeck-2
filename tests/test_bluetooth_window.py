@@ -299,8 +299,8 @@ def test_bluetooth_entry_supports_controller(application: QApplication) -> None:
     window.close()
 
 
-def test_unavailable_bluetooth_can_be_retried(application: QApplication) -> None:
-    """A missing adapter reports an error and leaves refresh accessible."""
+def test_unavailable_bluetooth_keeps_back_usable(application: QApplication) -> None:
+    """A missing adapter reports an error and leaves Back accessible."""
     class Unavailable(Gateway):
         def inspect(self) -> BluetoothState:
             raise BluetoothError("No adapter")
@@ -312,7 +312,9 @@ def test_unavailable_bluetooth_can_be_retried(application: QApplication) -> None
     window.show()
     _wait(application, lambda: "No adapter" in window.status.text())
     assert window.width() <= 1280 and window.height() <= 720
-    assert window.refresh.isEnabled()
+    assert window.back.isEnabled()
+    assert not window.power.isEnabled()
+    assert not window.scan.isEnabled()
     assert window.dialog is None
     window.close()
     parent.close()
@@ -374,7 +376,7 @@ def test_missing_bluetooth_service_is_reported_inside_the_window(application: QA
     _wait(application, lambda: "No Bluetooth adapter" in window.status.text())
 
     assert window.status.property("error") is True
-    assert window.focusWidget() is window.refresh
+    assert window.focusWidget() is window.back
     assert window.back.objectName() == "settings_back"
     window.close()
     parent.close()
