@@ -378,7 +378,7 @@ def test_raspberry_pi_surround_installs_single_cea_to_wire_remap(monkeypatch) ->
     PulseAudioGateway().ensure_hdmi(hdmi_mode=HdmiAudioMode.SURROUND)
     load = next(command for command in commands if command[1:3] == ["load-module", "module-remap-sink"])
     assert "master=alsa_output.platform-hdmi0.hdmi-surround" in load
-    assert "master_channel_map=front-left,front-right,lfe,front-center,rear-left,rear-right" in load
+    assert "master_channel_map=front-left,front-right,rear-right,rear-left,front-center,lfe" in load
     assert ["pactl", "set-default-sink", "pideck.surround51"] in commands
 
 

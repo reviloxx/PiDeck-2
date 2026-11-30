@@ -10,10 +10,11 @@ Playback order is a room walk (front left → center → front right → rear ri
 → rear left → subwoofer).
 
 On HDMI→AVR, PiDeck keeps apps on CEA channel names while feeding the hardware
-wire order. PulseAudio 17 cannot relabel ALSA sinks, so PiDeck installs exactly
-one hidden `pideck.surround51` remap (Pi: FL FR LFE FC RL RR; many HDA: SMPTE).
-Settings → Audio lists only the normal HDMI description — never Remapped
-duplicates.
+wire order via one hidden `pideck.surround51` remap. Many HDA cards use SMPTE
+labels; Pi vc4 is mislabeled by Pulse as FL FR RL RR FC LFE while the wire is
+FL FR LFE FC RL RR, so the Pi master map is
+`FL,FR,RR,RL,FC,LFE` (Pulse names → physical speakers). Settings → Audio lists
+only the normal HDMI description — never Remapped duplicates.
 
 Regenerate with espeak-ng (example):
 

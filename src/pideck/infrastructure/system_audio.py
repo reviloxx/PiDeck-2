@@ -28,8 +28,10 @@ _SPEAKER_TEST_GAP_SECONDS = 0.35
 _CEA_51_MAP = "front-left,front-right,front-center,lfe,rear-left,rear-right"
 # HDMI HDA wire order on many NVIDIA/Intel devices (SMPTE / "film" 5.1).
 _SMPTE_51_MAP = "front-left,front-right,rear-left,rear-right,front-center,lfe"
-# Raspberry Pi vc4 HDMI / CEA-861 6ch PCM wire order (kernel + Pi forum consensus).
-_PI_HDMI_51_MAP = "front-left,front-right,lfe,front-center,rear-left,rear-right"
+# Raspberry Pi vc4 HDMI: ALSA wire is FL FR LFE FC RL RR, but Pulse labels the
+# sink as FL FR RL RR FC LFE. master_channel_map must use those Pulse labels that
+# sit on the correct physical speakers (verified live on Oliver's Pi AVR).
+_PI_HDMI_51_MAP = "front-left,front-right,rear-right,rear-left,front-center,lfe"
 _REMAP_SINK_NAME = "pideck.surround51"
 # Room-walk announce order; clip filenames match these Pulse channel names.
 _SURROUND_ANNOUNCE = (
