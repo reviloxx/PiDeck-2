@@ -85,8 +85,8 @@ class PulseAudioGateway:
             raise AudioError("The audio service returned invalid data")
         default = info.get("default_sink_name")
         display_default = default
-        if isinstance(default, str) and default == _REMAP_SINK_NAME:
-            display_default = self._unwrap_remap_sink(default) or default
+        if isinstance(default, str) and self._is_pideck_remap_name(default):
+            display_default = self._hardware_sink(default)
         all_sinks: list[AudioOutput] = []
         hdmi_sinks: list[AudioOutput] = []
         covered_ports: set[tuple[str, str]] = set()
@@ -97,8 +97,10 @@ class PulseAudioGateway:
             if not isinstance(sink, dict):
                 continue
             name = sink.get("name")
-            if name == _REMAP_SINK_NAME:
-                _, remap_volume = self._parse_sink(sink)
+            if isinstance(name, str) and self._is_pideck_remap_name(name):
+                _, volume = self._parse_sink(sink)
+                if name == default or remap_volume is None:
+                    remap_volume = volume
                 continue
             output, volume = self._parse_sink(sink)
             all_sinks.append(output)
@@ -117,7 +119,7 @@ class PulseAudioGateway:
                 covered_ports.add((card_name, port))
         if (
             isinstance(default, str)
-            and default == _REMAP_SINK_NAME
+            and self._is_pideck_remap_name(default)
             and remap_volume is not None
         ):
             current_volume = remap_volume
@@ -149,8 +151,8 @@ class PulseAudioGateway:
             sink_name = self._activate_profile(identifier)
         elif identifier.startswith(_SINK_PREFIX):
             sink_name = self._resolve_sink(identifier)
-            if sink_name == _REMAP_SINK_NAME:
-                sink_name = self._unwrap_remap_sink(sink_name) or sink_name
+            if self._is_pideck_remap_name(sink_name):
+                sink_name = self._hardware_sink(sink_name)
         else:
             raise AudioError("Invalid audio output")
         sink_name = self._promote_hdmi(sink_name, hdmi_mode) or sink_name
@@ -170,15 +172,14 @@ class PulseAudioGateway:
         default = info.get("default_sink_name")
         if not isinstance(default, str) or not default:
             raise AudioError("No active audio output is available")
-        hardware = self._unwrap_remap_sink(default) or default
+        hardware = self._hardware_sink(default)
         promoted = self._promote_hdmi(hardware, hdmi_mode)
         sink_name = promoted or hardware
         if hdmi_mode is HdmiAudioMode.SURROUND:
             sink_name = self._apply_surround_channel_layout(sink_name)
         else:
             self._unload_pideck_remap()
-        if sink_name != default:
-            self._run("set-default-sink", sink_name)
+        self._run("set-default-sink", sink_name)
         if hdmi_mode is HdmiAudioMode.BITSTREAM:
             self._enable_passthrough_formats(sink_name)
 
@@ -363,20 +364,24 @@ class PulseAudioGateway:
         return []
 
     def _apply_surround_channel_layout(self, sink_name: str) -> str:
-        """Label the real HDMI sink with the device wire order (no extra UI sinks).
+        """Expose CEA channel names while feeding the device HDMI wire order.
 
-        Pulse often presents HDMI 5.1 as WAV/CEA order while the hardware clocks
-        a different layout (Pi: FL FR LFE FC RL RR; many HDA: SMPTE). Relabel the
-        ALSA sink so apps remix by name onto the correct slots. Fall back to a
-        hidden remap sink only if ``set-sink-channel-map`` is rejected.
+        PulseAudio 17 cannot ``set-sink-channel-map`` on ALSA sinks, and Pulse
+        often mislabels HDMI 5.1 (Pi wire is FL FR LFE FC RL RR; many HDA use
+        SMPTE). Use exactly one hidden ``pideck.surround51`` remap so apps keep
+        CEA names. Never stack ``pideck.surround51.N`` duplicates in the UI.
         """
-        master = self._unwrap_remap_sink(sink_name) or sink_name
-        if master == _REMAP_SINK_NAME:
+        master = self._hardware_sink(sink_name)
+        if self._is_pideck_remap_name(master):
             return sink_name
         if not self._needs_hdmi_wire_relabel(master):
             self._unload_pideck_remap()
             return master
         wire_map = self._wire_channel_map_for_sink(master)
+        existing = self._existing_surround_remap(master, wire_map)
+        if existing is not None:
+            self._unload_pideck_remap(keep=existing)
+            return existing
         try:
             self._run("set-sink-channel-map", master, wire_map)
         except AudioError:
@@ -430,8 +435,28 @@ class PulseAudioGateway:
                 return props if isinstance(props, dict) else {}
         return {}
 
+    @staticmethod
+    def _is_pideck_remap_name(name: str) -> bool:
+        """True for ``pideck.surround51`` and Pulse-renamed ``pideck.surround51.N``."""
+        return name == _REMAP_SINK_NAME or name.startswith(f"{_REMAP_SINK_NAME}.")
+
+    def _hardware_sink(self, sink_name: str) -> str:
+        """Walk remap masters until the underlying ALSA (or non-remap) sink."""
+        current = sink_name
+        seen: set[str] = set()
+        while current and current not in seen:
+            seen.add(current)
+            if not self._is_pideck_remap_name(current):
+                return current
+            master = self._unwrap_remap_sink(current)
+            if master is None or master == current:
+                return current
+            current = master
+        return sink_name
+
     def _ensure_surround_remap(self, master: str, wire_map: str) -> str:
-        """Hidden fallback: CEA-named sink feeding ``wire_map`` indices on master."""
+        """Install exactly one CEA→wire remap; purge any previous pideck remaps."""
+        master = self._hardware_sink(master)
         self._unload_pideck_remap()
         self._run(
             "load-module",
@@ -443,9 +468,69 @@ class PulseAudioGateway:
             f"master_channel_map={wire_map}",
             "remix=no",
         )
+        if self._sink_exists(_REMAP_SINK_NAME):
+            return _REMAP_SINK_NAME
+        # Pulse renames when the name is still taken; pick the newest match.
+        for name in reversed(self._pideck_remap_sink_names()):
+            return name
         return _REMAP_SINK_NAME
 
-    def _unload_pideck_remap(self) -> None:
+    def _existing_surround_remap(self, master: str, wire_map: str) -> str | None:
+        """Return the remap sink name when a correct single mapping already exists."""
+        master = self._hardware_sink(master)
+        expected = (
+            f"sink_name={_REMAP_SINK_NAME}",
+            f"master={master}",
+            f"channel_map={_CEA_51_MAP}",
+            f"master_channel_map={wire_map}",
+        )
+        try:
+            modules = self._load_json("list", "modules")
+        except AudioError:
+            return None
+        if not isinstance(modules, list):
+            return None
+        matches: list[str] = []
+        for module in modules:
+            if not isinstance(module, dict) or module.get("name") != "module-remap-sink":
+                continue
+            argument = str(module.get("argument") or module.get("arguments") or "")
+            if all(token in argument for token in expected):
+                matches.append(_REMAP_SINK_NAME)
+        names = self._pideck_remap_sink_names()
+        if len(matches) == 1 and names == [_REMAP_SINK_NAME]:
+            return _REMAP_SINK_NAME
+        if len(matches) >= 1 and len(names) == 1 and names[0].startswith(_REMAP_SINK_NAME):
+            # One Pulse-renamed sink whose module args still request the canonical name.
+            return names[0]
+        return None
+
+    def _pideck_remap_sink_names(self) -> list[str]:
+        sinks = self._load_json("list", "sinks")
+        if not isinstance(sinks, list):
+            return []
+        names: list[str] = []
+        for sink in sinks:
+            if not isinstance(sink, dict):
+                continue
+            name = sink.get("name")
+            if isinstance(name, str) and self._is_pideck_remap_name(name):
+                names.append(name)
+        return names
+
+    def _sink_owner_module(self, sink_name: str) -> int | None:
+        sinks = self._load_json("list", "sinks")
+        if not isinstance(sinks, list):
+            return None
+        for sink in sinks:
+            if isinstance(sink, dict) and sink.get("name") == sink_name:
+                index = sink.get("owner_module")
+                return index if type(index) is int else None
+        return None
+
+    def _unload_pideck_remap(self, *, keep: str | None = None) -> None:
+        """Unload every pideck surround remap module (except ``keep`` when set)."""
+        keep_index = self._sink_owner_module(keep) if keep is not None else None
         try:
             modules = self._load_json("list", "modules")
         except AudioError:
@@ -455,23 +540,27 @@ class PulseAudioGateway:
         for module in modules:
             if not isinstance(module, dict) or module.get("name") != "module-remap-sink":
                 continue
-            argument = module.get("argument")
-            if argument is None:
-                argument = module.get("arguments")
-            if _REMAP_SINK_NAME not in str(argument or ""):
+            argument = str(module.get("argument") or module.get("arguments") or "")
+            if _REMAP_SINK_NAME not in argument:
                 continue
             index = module.get("index")
             if type(index) is not int:
                 continue
+            if keep_index is not None and index == keep_index:
+                continue
             try:
                 self._run("unload-module", str(index))
             except AudioError:
-                return
+                continue
 
     def _unwrap_remap_sink(self, sink_name: str) -> str | None:
-        """Return the ALSA master behind pideck.surround51 when it is the default."""
-        if sink_name != _REMAP_SINK_NAME:
+        """Return the master behind a pideck.surround51* remap sink."""
+        if not self._is_pideck_remap_name(sink_name):
             return None
+        properties = self._sink_properties(sink_name)
+        master = properties.get("device.master_device")
+        if isinstance(master, str) and master:
+            return master
         try:
             modules = self._load_json("list", "modules")
         except AudioError:

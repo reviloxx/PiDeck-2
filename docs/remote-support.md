@@ -18,17 +18,41 @@ Console login is often impossible: the x86 image has **no password** for UID
 
 Disable removes the support keys and stops `ssh`.
 
+## Lab hosts (Oliver’s LAN)
+
+These are the two appliances used for on-device debug. IPs are DHCP and can
+change — if SSH fails, read the address **and username** from Settings →
+Fernwartung (or Network) and update this table (and [`AGENTS.md`](../AGENTS.md)).
+The username is the Imager UID 1000 account, which is **`oliver` on the Pi** and
+**`pideck` on the x86 image** — connecting as the wrong name looks like
+“Fernwartung is broken” even when it is still on.
+
+| Appliance | Arch | LAN IP | User | Connect |
+|---|---|---|---|---|
+| **Raspberry Pi** TV | aarch64 | `192.168.0.96` | `oliver` | `ssh -i ~/.ssh/pideck-tv-support -o BatchMode=yes oliver@192.168.0.96` |
+| **x86-64** TV | x86_64 | `192.168.0.11` | `pideck` | `ssh -i ~/.ssh/pideck-tv-support -o BatchMode=yes pideck@192.168.0.11` |
+
+Use the Pi for HDMI surround / speaker-map issues. Use x86 for Openbox,
+maximize, Flatpak, and hibernate/initramfs work. Never treat `192.168.0.11` as
+the Pi.
+
+**Persistence:** Enable Fernwartung once. That plants the support key and runs
+`systemctl enable --now ssh.service`. You should not need to toggle it daily.
+A failed login with `pideck@…` on the Pi is almost always the wrong username,
+not a dead service.
+
 ## Agent workflow
 
 1. Confirm the TV is on a released build that includes Remote support
    (v0.5.55+). If not, ship/update first.
-2. Ask the operator to: update if needed → **Enable remote support** → send the
+2. Prefer the [lab hosts](#lab-hosts-olivers-lan) table above. Otherwise ask
+   the operator to: update if needed → **Enable remote support** → send the
    **LAN IP** (Settings → Network or router). Username is normally `pideck`
    (UID 1000 on the x86 image).
-3. Connect:
+3. Connect (example for the Pi — note user `oliver`, not `pideck`):
 
    ```bash
-   ssh -i ~/.ssh/pideck-tv-support -o BatchMode=yes pideck@<TV_LAN_IP>
+   ssh -i ~/.ssh/pideck-tv-support -o BatchMode=yes oliver@192.168.0.96
    ```
 
 4. Prefer evidence before more maximize OTAs. Typical dump (DISPLAY is often
@@ -60,11 +84,11 @@ Normal Remote support installs the pubkey only for the appliance user
 (`pideck`). That is enough for launcher/X debugging. Changing initramfs hooks,
 GRUB, or early systemd units needs **root**.
 
-On this TV the support pubkey was also planted in
+On the **x86** TV the support pubkey was also planted in
 `/root/.ssh/authorized_keys`, so agents can:
 
 ```bash
-ssh -i ~/.ssh/pideck-tv-support -o BatchMode=yes root@<TV_LAN_IP>
+ssh -i ~/.ssh/pideck-tv-support -o BatchMode=yes root@192.168.0.11
 ```
 
 Prefer root SSH for boot-image work; do not enable PasswordAuthentication.

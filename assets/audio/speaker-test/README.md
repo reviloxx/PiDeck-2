@@ -9,10 +9,11 @@ matching index of the default sink’s channel map and played with
 Playback order is a room walk (front left → center → front right → rear right
 → rear left → subwoofer).
 
-On HDMI→AVR, PiDeck relabels the real surround sink to the hardware wire order
-(`pactl set-sink-channel-map`) so apps remix by name: NVIDIA/Intel use SMPTE
-(FL FR RL RR FC LFE); Raspberry Pi vc4 uses CEA-861 6ch (FL FR LFE FC RL RR).
-Any fallback remap sink stays hidden from Settings → Audio.
+On HDMI→AVR, PiDeck keeps apps on CEA channel names while feeding the hardware
+wire order. PulseAudio 17 cannot relabel ALSA sinks, so PiDeck installs exactly
+one hidden `pideck.surround51` remap (Pi: FL FR LFE FC RL RR; many HDA: SMPTE).
+Settings → Audio lists only the normal HDMI description — never Remapped
+duplicates.
 
 Regenerate with espeak-ng (example):
 

@@ -24,10 +24,28 @@ the LAN. Full workflow, key path, and evidence commands:
 
 → **[docs/remote-support.md](docs/remote-support.md)**
 
+### Lab hosts (Oliver’s LAN)
+
+Do **not** assume one IP or one username for both appliances — they differ.
+The SSH user is always the Imager UID 1000 account (shown in Settings →
+Fernwartung), not a hardcoded `pideck`.
+
+| Appliance | Arch | LAN IP | User | SSH |
+|---|---|---|---|---|
+| Raspberry Pi TV | aarch64 | `192.168.0.96` | `oliver` | `ssh -i ~/.ssh/pideck-tv-support -o BatchMode=yes oliver@192.168.0.96` |
+| x86-64 TV | x86_64 | `192.168.0.11` | `pideck` | `ssh -i ~/.ssh/pideck-tv-support -o BatchMode=yes pideck@192.168.0.11` |
+
+HDMI surround / CEA channel-map work belongs on the **Pi** (`192.168.0.96`).
+Openbox/maximize/Flatpak regressions are often reproduced on **x86**
+(`192.168.0.11`). If SSH fails, re-check Settings → Network for a DHCP change
+and update this table — do **not** toggle Fernwartung daily; once enabled,
+`ssh.service` stays enabled across reboots and the support key stays in
+`~/.ssh/authorized_keys`.
+
 Private key (workstation only): `~/.ssh/pideck-tv-support`. Public key is in
-`assets/support/ssh-authorized-keys`. Username is usually `pideck`. On this
-TV the same key is also in `/root/.ssh/authorized_keys` for initramfs/systemd
-work (`ssh -i ~/.ssh/pideck-tv-support root@<TV_IP>`). See remote-support.md
+`assets/support/ssh-authorized-keys`. On the x86 TV the same key is also in
+`/root/.ssh/authorized_keys` for initramfs/systemd work
+(`ssh -i ~/.ssh/pideck-tv-support root@192.168.0.11`). See remote-support.md
 for the historical Samba bootstrap and why not to reinject it.
 
 ## Release rails

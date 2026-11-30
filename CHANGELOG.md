@@ -4,6 +4,12 @@ Each `## vMAJOR.MINOR.PATCH` section is published as the GitHub release notes
 for that tag and shown in PiDeck under **Settings > About** when the update is
 available. Write for people using PiDeck on a TV; keep it short.
 
+## v0.6.40
+
+- Fixed: Surround no longer stacks Remapped Audioausgabe entries on PulseAudio;
+  one hidden CEA→wire remap is kept and the dropdown shows only the normal HDMI
+  name.
+
 ## v0.6.39
 
 - Fixed: Surround PCM on Raspberry Pi uses the CEA-861 wire map
