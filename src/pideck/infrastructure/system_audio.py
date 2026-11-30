@@ -26,8 +26,10 @@ _SPEAKER_TEST_SECONDS = 1.0
 _SPEAKER_TEST_GAP_SECONDS = 0.35
 # Client-facing CEA / WAV 5.1 names (Steam Link, Kodi, paplay).
 _CEA_51_MAP = "front-left,front-right,front-center,lfe,rear-left,rear-right"
-# HDMI HDA wire order on many NVIDIA/Intel devices (SMPTE / "film" 5.1).
-_SMPTE_51_MAP = "front-left,front-right,rear-left,rear-right,front-center,lfe"
+# NVIDIA/Intel HDA HDMI: Pulse already labels the sink FL FR RL RR FC LFE
+# (matching the wire). Remap CEA client names onto those labels by name
+# (verified live on Oliver's x86 AVR) — not positional SMPTE pairing.
+_SMPTE_51_MAP = "front-left,front-right,front-center,lfe,rear-left,rear-right"
 # Raspberry Pi vc4 HDMI: ALSA wire is FL FR LFE FC RL RR, but Pulse labels the
 # sink as FL FR RL RR FC LFE. master_channel_map must use those Pulse labels that
 # sit on the correct physical speakers (verified live on Oliver's Pi AVR).

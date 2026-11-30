@@ -4,6 +4,11 @@ Each `## vMAJOR.MINOR.PATCH` section is published as the GitHub release notes
 for that tag and shown in PiDeck under **Settings > About** when the update is
 available. Write for people using PiDeck on a TV; keep it short.
 
+## v0.6.46
+
+- Fixed: NVIDIA/Intel HDMI surround channel map verified on a real AVR (Center
+  is Center again; Pi map unchanged).
+
 ## v0.6.45
 
 - Fixed: Settings → Display browser refresh-rate dropdown is reachable with the
