@@ -194,6 +194,27 @@ def test_browser_refresh_combo_persists_override(
     parent.close()
 
 
+def test_browser_refresh_combo_is_reachable_with_gamepad(
+    application: QApplication, tmp_path: Path,
+) -> None:
+    """Down from brightness focuses the browsers refresh combo."""
+    store = RefreshPolicyStore(tmp_path / "refresh-policies.yaml")
+    parent = QWidget()
+    window = DisplayWindow(Display(), DEFAULT_THEME, "en", parent, refresh_policies=store)
+    window.show()
+    _wait(application, lambda: window.browsers.isEnabled())
+    window.brightness.setFocus(Qt.FocusReason.OtherFocusReason)
+    window.handle_input(InputEvent(InputAction.DOWN, "gamepad"))
+    assert window.focusWidget() is window.browsers
+    window.handle_input(InputEvent(InputAction.ACTIVATE, "gamepad"))
+    assert window._popup is not None and window._popup[0] is window.browsers
+    window.handle_input(InputEvent(InputAction.DOWN, "gamepad"))
+    window.handle_input(InputEvent(InputAction.ACTIVATE, "gamepad"))
+    assert store.load_browsers() == RefreshRatePolicy.hold()
+    window.close()
+    parent.close()
+
+
 def test_display_unavailable_is_visible(application: QApplication) -> None:
     """Unsupported display sessions show a localized error and offer refresh."""
     class Unsupported(Display):

@@ -4,6 +4,11 @@ Each `## vMAJOR.MINOR.PATCH` section is published as the GitHub release notes
 for that tag and shown in PiDeck under **Settings > About** when the update is
 available. Write for people using PiDeck on a TV; keep it short.
 
+## v0.6.45
+
+- Fixed: Settings → Display browser refresh-rate dropdown is reachable with the
+  remote / keyboard (Down from brightness).
+
 ## v0.6.44
 
 - Fixed: On Raspberry Pi, picom uses EGL with Present vsync (and ignores

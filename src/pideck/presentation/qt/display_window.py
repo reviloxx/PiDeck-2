@@ -400,7 +400,7 @@ class DisplayWindow(WallpaperDialog):
             controls: list[QWidget] = [
                 control for control in (
                     self.output, self.mode, self.apply, self.keep, self.revert,
-                    self.brightness, self.refresh, self.back,
+                    self.brightness, self.browsers, self.refresh, self.back,
                 )
                 if control.isEnabled() and control.isVisible()
             ]
