@@ -37,6 +37,71 @@ class WindowMode(StrEnum):
     FULLSCREEN = "fullscreen"
 
 
+class RefreshRateKind(StrEnum):
+    """How a session chooses an XRandR refresh rate at the current resolution."""
+
+    HOLD = "hold"
+    PREFER_50 = "prefer-50"
+    PREFER_MAX = "prefer-max"
+    EXACT = "exact"
+
+
+@dataclass(frozen=True, slots=True)
+class RefreshRatePolicy:
+    """Session refresh-rate selection; exact policies carry an XRandR rate string."""
+
+    kind: RefreshRateKind
+    rate: str | None = None
+
+    def __post_init__(self) -> None:
+        """Require a rate string only for exact policies."""
+        if self.kind is RefreshRateKind.EXACT:
+            if not isinstance(self.rate, str) or not self.rate.strip():
+                raise ConfigurationValidationError("Exact refresh policies require a rate")
+            object.__setattr__(self, "rate", self.rate.strip())
+        elif self.rate is not None:
+            raise ConfigurationValidationError("Only exact refresh policies may set a rate")
+
+    @classmethod
+    def hold(cls) -> "RefreshRatePolicy":
+        """Return a no-op policy."""
+        return cls(RefreshRateKind.HOLD)
+
+    @classmethod
+    def prefer_50(cls) -> "RefreshRatePolicy":
+        """Prefer a 50 Hz mode when the output lists one."""
+        return cls(RefreshRateKind.PREFER_50)
+
+    @classmethod
+    def prefer_max(cls) -> "RefreshRatePolicy":
+        """Prefer the highest listed rate at the current resolution."""
+        return cls(RefreshRateKind.PREFER_MAX)
+
+    @classmethod
+    def exact(cls, rate: str) -> "RefreshRatePolicy":
+        """Prefer one concrete XRandR rate string."""
+        return cls(RefreshRateKind.EXACT, rate)
+
+    def to_storage(self) -> str:
+        """Serialize for refresh-policies.yaml."""
+        if self.kind is RefreshRateKind.EXACT:
+            assert self.rate is not None
+            return self.rate
+        return self.kind.value
+
+    @classmethod
+    def from_storage(cls, raw: str) -> "RefreshRatePolicy":
+        """Parse a stored policy token (named kind or exact rate)."""
+        value = raw.strip()
+        try:
+            kind = RefreshRateKind(value)
+        except ValueError:
+            return cls.exact(value)
+        if kind is RefreshRateKind.EXACT:
+            raise ConfigurationValidationError("Exact refresh policies require a rate value")
+        return cls(kind)
+
+
 @dataclass(frozen=True, slots=True)
 class ApplicationProfile:
     """Selectable launch parameters for one application."""

@@ -14,8 +14,10 @@ from PySide6.QtWidgets import QApplication, QWidget
 
 from pideck.application.ports.display import DisplayError, DisplayMode, DisplayOutput
 from pideck.application.ports.input import InputAction, InputEvent
+from pideck.domain.configuration import RefreshRatePolicy
 from pideck.infrastructure.config.defaults import DEFAULT_THEME
 from pideck.infrastructure.config.parser import YamlConfigurationParser
+from pideck.infrastructure.refresh_policies import RefreshPolicyStore
 from pideck.presentation.qt.display_window import DisplayWindow
 from pideck.presentation.qt.settings_window import SettingsWindow
 from tests.test_configuration import configuration_document
@@ -63,6 +65,12 @@ class Display:
 
     def set_brightness(self, percent: int) -> None:
         self.brightness = max(10, min(100, percent))
+
+    def apply_session_refresh(self, policy):
+        return None
+
+    def restore_session_refresh(self, override) -> None:
+        return None
 
 
 def _wait(application: QApplication, condition) -> None:
@@ -157,6 +165,33 @@ def test_timeout_and_closing_revert_pending_changes(application: QApplication) -
         assert not display.change.confirmed
         window.close()
         parent.close()
+
+
+def test_browser_refresh_combo_persists_override(
+    application: QApplication, tmp_path: Path,
+) -> None:
+    """Settings → Display browsers combo writes refresh-policies.yaml."""
+    store = RefreshPolicyStore(tmp_path / "refresh-policies.yaml")
+    parent = QWidget()
+    display = Display()
+    display.modes = (
+        DisplayMode("1920x1080", "60.00"),
+        DisplayMode("1920x1080", "50.00"),
+    )
+    window = DisplayWindow(display, DEFAULT_THEME, "en", parent, refresh_policies=store)
+    window.show()
+    _wait(application, lambda: window.browsers.isEnabled())
+    # Catalog default, hold, max, then exact rates (60 then 50)
+    hold_index = next(
+        i for i in range(window.browsers.count())
+        if window.browsers.itemData(i) == RefreshRatePolicy.hold()
+    )
+    window.browsers.setCurrentIndex(hold_index)
+    assert store.load_browsers() == RefreshRatePolicy.hold()
+    window.browsers.setCurrentIndex(0)
+    assert store.load_browsers() is None
+    window.close()
+    parent.close()
 
 
 def test_display_unavailable_is_visible(application: QApplication) -> None:

@@ -6,12 +6,11 @@ The image has been built successfully on a GitHub-hosted ARM64 runner, but
 has not yet been tested on a Raspberry Pi 5. Treat it as experimental until
 the hardware acceptance checklist below passes.
 
-New builds configure a PiDeck Plymouth splash during Linux startup. Press
-Escape for boot details; kernel and service logs remain in the journal.
-Firmware output before Linux and display-driver behavior are platform-specific.
-The splash and its hardware compatibility have not yet been verified on a Pi.
-It uses the default theme's colors because user settings are unavailable early
-in boot.
+New builds use a quiet console boot: firmware rainbow splash is off
+(`disable_splash=1`), Plymouth is masked, and the kernel command line has
+`quiet loglevel=3 systemd.show_status=false` (no `splash`). Getty on tty1 uses
+`Type=simple` and does not wait for `NetworkManager-wait-online`, so autologin
+is not stalled on DHCP. Kernel and service logs remain in the journal.
 Existing installations need a separately applied system update or a newly
 built image, since PiDeck application updates do not replace boot components.
 

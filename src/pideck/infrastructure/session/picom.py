@@ -31,6 +31,7 @@ def select_picom_config(
     directory: Path | None = None,
     nvidia_present: Callable[[], bool] | None = None,
     virtual_machine: Callable[[], bool] | None = None,
+    raspberry_pi: Callable[[], bool] | None = None,
 ) -> Path:
     """Return the release picom config for this GPU / virtualization environment."""
     base = directory or _SESSION_DIR
@@ -38,7 +39,19 @@ def select_picom_config(
         return base / "picom-nvidia.conf"
     if (virtual_machine or _running_in_vm)():
         return base / "picom-vm.conf"
+    if (raspberry_pi or _running_on_raspberry_pi)():
+        return base / "picom-pi.conf"
     return base / "picom.conf"
+
+
+def picom_launch_environment(config: Path) -> dict[str, str]:
+    """Return env vars required to start picom with *config*."""
+    env = os.environ.copy()
+    if config.name == "picom-pi.conf":
+        # V3D exposes GLES only; picom's EGL shaders request desktop GLSL 330.
+        env["MESA_GL_VERSION_OVERRIDE"] = "3.1"
+        env["MESA_GLSL_VERSION_OVERRIDE"] = "330"
+    return env
 
 
 def apply_release_picom(
@@ -117,6 +130,7 @@ def _start_picom(binary: str, conf: Path, *, restarted: bool) -> bool:
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             start_new_session=True,
+            env=picom_launch_environment(conf),
         )
     except OSError as error:
         _LOGGER.warning("Unable to start picom with %s: %s", conf, error)
@@ -213,6 +227,22 @@ def _running_in_vm() -> bool:
         return False
     virt = (result.stdout or "").strip()
     return result.returncode == 0 and virt not in ("", "none")
+
+
+def _running_on_raspberry_pi() -> bool:
+    """Return whether the firmware device-tree model names a Raspberry Pi."""
+    for path in (
+        Path("/proc/device-tree/model"),
+        Path("/sys/firmware/devicetree/base/model"),
+    ):
+        try:
+            raw = path.read_bytes()
+        except OSError:
+            continue
+        text = raw.split(b"\x00", 1)[0].decode("utf-8", errors="ignore")
+        if "Raspberry Pi" in text:
+            return True
+    return False
 
 
 def _picom_already_uses(config: Path) -> bool:

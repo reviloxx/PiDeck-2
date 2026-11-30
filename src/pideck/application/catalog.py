@@ -7,10 +7,19 @@ from pathlib import Path
 import shlex
 
 from pideck.domain.catalog import CatalogEntry
-from pideck.domain.configuration import ApplicationDefinition, CecMode, Configuration, WindowMode
+from pideck.domain.configuration import (
+    ApplicationDefinition,
+    CecMode,
+    Configuration,
+    RefreshRatePolicy,
+    WindowMode,
+)
 from pideck.domain.errors import ConfigurationValidationError
 
 _LOGGER = logging.getLogger(__name__)
+
+BROWSER_REFRESH_APP_IDS = frozenset({"chrome", "chromium", "brave", "firefox", "youtube"})
+"""Catalog identifiers that share the Settings → Display browser refresh override."""
 
 
 def configured_application(
@@ -72,6 +81,27 @@ def effective_cec_mode(
 def catalog_window_modes(catalog: Iterable[CatalogEntry]) -> dict[str, WindowMode]:
     """Return default window modes declared by the catalog, keyed by identifier."""
     return {entry.identifier: entry.window_mode for entry in catalog if entry.window_mode is not None}
+
+
+def catalog_refresh_policies(catalog: Iterable[CatalogEntry]) -> dict[str, RefreshRatePolicy]:
+    """Return catalog refresh policies keyed by application identifier."""
+    return {
+        entry.identifier: entry.refresh_policy
+        for entry in catalog
+        if entry.refresh_policy is not None
+    }
+
+
+def effective_refresh_policy(
+    application_id: str,
+    *,
+    catalog_policies: dict[str, RefreshRatePolicy],
+    browsers_override: RefreshRatePolicy | None = None,
+) -> RefreshRatePolicy:
+    """Resolve launch refresh policy: browser Settings override, else catalog, else hold."""
+    if application_id in BROWSER_REFRESH_APP_IDS and browsers_override is not None:
+        return browsers_override
+    return catalog_policies.get(application_id) or RefreshRatePolicy.hold()
 
 
 def register_application(configuration: Configuration, application: ApplicationDefinition) -> Configuration:

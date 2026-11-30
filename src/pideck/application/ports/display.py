@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
+from pideck.domain.configuration import RefreshRatePolicy
+
 
 class DisplayError(Exception):
     """Report an unavailable display backend or failed mode operation.
@@ -30,6 +32,14 @@ class DisplayOutput:
     name: str
     current: DisplayMode
     modes: tuple[DisplayMode, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class SessionDisplayOverride:
+    """Remember the mode active before a non-persistent session refresh change."""
+
+    output: str
+    previous: DisplayMode
 
 
 @runtime_checkable
@@ -67,4 +77,12 @@ class DisplayGateway(Protocol):
 
     def set_brightness(self, percent: int) -> None:
         """Apply and persist whole-screen software brightness for connected outputs."""
+        ...
+
+    def apply_session_refresh(self, policy: RefreshRatePolicy) -> SessionDisplayOverride | None:
+        """Temporarily apply a refresh policy without persisting or confirming."""
+        ...
+
+    def restore_session_refresh(self, override: SessionDisplayOverride | None) -> None:
+        """Restore the saved desktop mode, or *override.previous* when unsaved."""
         ...

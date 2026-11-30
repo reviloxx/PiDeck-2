@@ -38,6 +38,7 @@ def test_select_picom_config_uses_nvidia_profile() -> None:
     text = path.read_text(encoding="utf-8")
     assert 'backend = "glx"' in text
     assert "vsync = true" in text
+    assert "unredir = false" in text
 
 
 def test_select_picom_config_uses_vm_profile_without_nvidia() -> None:
@@ -59,11 +60,33 @@ def test_select_picom_config_default_enables_vsync_without_glx() -> None:
         directory=_SESSION,
         nvidia_present=lambda: False,
         virtual_machine=lambda: False,
+        raspberry_pi=lambda: False,
     )
     assert path.name == "picom.conf"
     text = path.read_text(encoding="utf-8")
     assert 'backend = "xrender"' in text
     assert "vsync = true" in text
+    assert "unredir = false" in text
+
+
+def test_select_picom_config_uses_pi_egl_profile() -> None:
+    """Raspberry Pi uses EGL Present pacing; xrender still tears under Chrome."""
+    from pideck.infrastructure.session.picom import picom_launch_environment
+
+    path = select_picom_config(
+        directory=_SESSION,
+        nvidia_present=lambda: False,
+        virtual_machine=lambda: False,
+        raspberry_pi=lambda: True,
+    )
+    assert path.name == "picom-pi.conf"
+    text = path.read_text(encoding="utf-8")
+    assert 'backend = "egl"' in text
+    assert "vsync = true" in text
+    assert "unredir = false" in text
+    env = picom_launch_environment(path)
+    assert env["MESA_GL_VERSION_OVERRIDE"] == "3.1"
+    assert env["MESA_GLSL_VERSION_OVERRIDE"] == "330"
 
 
 def test_apply_release_picom_stops_and_restarts(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

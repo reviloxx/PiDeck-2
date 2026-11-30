@@ -4,6 +4,19 @@ Each `## vMAJOR.MINOR.PATCH` section is published as the GitHub release notes
 for that tag and shown in PiDeck under **Settings > About** when the update is
 available. Write for people using PiDeck on a TV; keep it short.
 
+## v0.6.44
+
+- Fixed: On Raspberry Pi, picom uses EGL with Present vsync (and ignores
+  Chrome’s compositor-bypass hint) so fullscreen browser video no longer tears
+  under the session overlay.
+- Added: Per-app refresh-rate overrides — browsers default to 50 Hz when the TV
+  supports it, games prefer the highest rate, Kodi is left alone; Settings →
+  Display can override the browser group. The saved desktop mode is restored
+  when the app exits.
+- Changed: New Pi images use a quieter console boot (no Plymouth splash; getty
+  no longer waits on network-online). Existing devices need a new image for
+  that boot change.
+
 ## v0.6.43
 
 - Removed: YouTube TV (Chromium app-mode). Use Red YouTube instead; existing

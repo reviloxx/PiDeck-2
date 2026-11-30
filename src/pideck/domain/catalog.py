@@ -11,7 +11,7 @@ from pathlib import Path, PurePosixPath
 from types import MappingProxyType
 from typing import Mapping
 
-from .configuration import ApplicationDefinition, WindowMode
+from .configuration import ApplicationDefinition, RefreshRatePolicy, WindowMode
 from .errors import ConfigurationValidationError
 
 
@@ -91,6 +91,7 @@ class CatalogEntry:
     install: Mapping[str, InstallSpec] = field(default_factory=dict)
     user_defaults: tuple[UserDefault, ...] = ()
     window_mode: WindowMode | None = None
+    refresh_policy: RefreshRatePolicy | None = None
 
     def __post_init__(self) -> None:
         """Freeze collection fields."""

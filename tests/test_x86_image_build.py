@@ -301,6 +301,7 @@ def test_x86_runtime_inputs_match_shared_appliance(tmp_path: Path) -> None:
     assert (release_session / "picom.conf").is_file()
     assert (release_session / "picom-nvidia.conf").is_file()
     assert (release_session / "picom-vm.conf").is_file()
+    assert (release_session / "picom-pi.conf").is_file()
     assert (release_session / "openbox-rc.xml").is_file()
     override = (tmp_path / "etc/systemd/system/getty@tty1.service.d/pideck.conf").read_text()
     assert "userconfig.service" not in override

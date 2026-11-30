@@ -14,7 +14,14 @@ import time
 
 import yaml
 
-from pideck.application.ports.display import DisplayError, DisplayMode, DisplayOutput
+from pideck.application.ports.display import (
+    DisplayError,
+    DisplayMode,
+    DisplayOutput,
+    SessionDisplayOverride,
+)
+from pideck.application.refresh_rate import select_refresh_mode
+from pideck.domain.configuration import RefreshRatePolicy
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -381,6 +388,90 @@ class X11DisplayGateway:
         clamped = clamp_brightness(percent)
         self._apply_brightness(clamped)
         self._preferences.save_brightness(clamped)
+
+    def apply_session_refresh(self, policy: RefreshRatePolicy) -> SessionDisplayOverride | None:
+        """Apply a same-resolution refresh policy without the Settings watchdog.
+
+        Returns an override handle when the mode changed, otherwise ``None``.
+        Skips when a guarded Settings change owns the outputs.
+        """
+        if self._change_in_progress():
+            _LOGGER.info("Skipping session refresh; a Settings display change is active")
+            return None
+        try:
+            outputs = self._inspect()
+        except DisplayError:
+            _LOGGER.warning("Unable to inspect outputs for session refresh", exc_info=True)
+            return None
+        output = self._session_target(outputs)
+        if output is None:
+            return None
+        target = select_refresh_mode(output.current, output.modes, policy)
+        if target is None:
+            return None
+        previous = output.current
+        try:
+            self._apply(output.name, target, primary=True)
+        except DisplayError:
+            _LOGGER.warning(
+                "Unable to apply session refresh %s Hz on %s",
+                target.rate,
+                output.name,
+                exc_info=True,
+            )
+            return None
+        return SessionDisplayOverride(output.name, previous)
+
+    def restore_session_refresh(self, override: SessionDisplayOverride | None) -> None:
+        """Restore the saved desktop mode for the overridden output, else *previous*."""
+        if override is None:
+            return
+        if self._change_in_progress():
+            _LOGGER.info("Skipping session refresh restore; a Settings display change is active")
+            return
+        try:
+            outputs = {item.name: item for item in self._inspect()}
+        except DisplayError:
+            _LOGGER.warning("Unable to inspect outputs for session refresh restore", exc_info=True)
+            return
+        output = outputs.get(override.output)
+        if output is None:
+            return
+        preferences = self._preferences.load()
+        saved = preferences.get(override.output)
+        desired = saved if saved is not None and saved in output.modes else override.previous
+        if desired not in output.modes:
+            _LOGGER.warning(
+                "Session refresh restore mode unavailable for %s: %s@%s",
+                override.output,
+                desired.resolution,
+                desired.rate,
+            )
+            return
+        if desired == output.current:
+            return
+        try:
+            self._apply(override.output, desired, primary=True)
+        except DisplayError:
+            _LOGGER.warning(
+                "Unable to restore session refresh on %s",
+                override.output,
+                exc_info=True,
+            )
+
+    def _session_target(self, outputs: tuple[DisplayOutput, ...]) -> DisplayOutput | None:
+        """Prefer the RandR primary output, else the first active output."""
+        if not outputs:
+            return None
+        try:
+            primary = self.primary_name()
+        except DisplayError:
+            primary = None
+        if primary is not None:
+            for output in outputs:
+                if output.name == primary:
+                    return output
+        return outputs[0]
 
     def begin(self, output: str, mode: DisplayMode) -> "X11DisplayChange":
         """Apply an offered mode with an independent ten-second rollback."""

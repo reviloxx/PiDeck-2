@@ -9,7 +9,6 @@ install -d "${ROOTFS_DIR}/usr/lib/pideck/python" \
     "${ROOTFS_DIR}/etc/udev/rules.d" \
     "${ROOTFS_DIR}/etc/polkit-1/rules.d" \
     "${ROOTFS_DIR}/etc/X11/xorg.conf.d" \
-    "${ROOTFS_DIR}/usr/share/plymouth/themes/pideck" \
     "${ROOTFS_DIR}/etc/systemd/system/getty@tty1.service.d" \
     "${ROOTFS_DIR}/etc/systemd/system/userconfig.service.d" \
     "${ROOTFS_DIR}/usr/share/pideck/keyrings" \
@@ -51,8 +50,6 @@ install -m 755 files/pideck-getty files/pideck-session files/pideck-xsession \
 install -m 644 files/project/src/pideck/infrastructure/session/picom-vm.conf \
     "${ROOTFS_DIR}/usr/lib/pideck/picom.conf"
 install -m 644 files/pideck-profile.sh "${ROOTFS_DIR}/etc/profile.d/pideck.sh"
-install -m 644 files/pideck.plymouth files/pideck.script \
-    "${ROOTFS_DIR}/usr/share/plymouth/themes/pideck/"
 install -m 644 files/getty-override.conf \
     "${ROOTFS_DIR}/etc/systemd/system/getty@tty1.service.d/pideck.conf"
 install -m 644 files/userconfig-override.conf \
@@ -98,13 +95,14 @@ cp -a files/project/assets/. "$release/assets/"
 ln -s "releases/$version" "${ROOTFS_DIR}/usr/lib/pideck/current"
 
 on_chroot <<'EOF'
-plymouth-set-default-theme pideck
-update-initramfs -u -k all
 systemctl enable NetworkManager
 systemctl enable bluetooth.service
 systemctl enable smbd.service
 systemctl enable nmbd.service
 systemctl enable pideck-updater.service
+# Quiet boot: do not stall getty on "network online" or a Plymouth splash.
+systemctl mask NetworkManager-wait-online.service
+systemctl mask plymouth-start.service
 # Red (YouTube) is preinstalled system-wide; German runtime translations are included.
 flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 flatpak config --system --set languages "de;en"
@@ -118,7 +116,9 @@ if [ ! -f "$cmdline" ]; then
     echo "Missing Raspberry Pi kernel command line: $cmdline" >&2
     exit 1
 fi
-for parameter in quiet splash; do
+# Quiet console (no Plymouth splash); match x86 loglevel / status flags.
+sed -i -e 's/[[:space:]]splash\b//g' -e 's/[[:space:]]*$//' "$cmdline"
+for parameter in quiet loglevel=3 systemd.show_status=false; do
     case " $(cat "$cmdline") " in
         *" $parameter "*) ;;
         *) sed -i "1s/\$/ $parameter/" "$cmdline" ;;
@@ -133,12 +133,16 @@ if [ ! -f "$config_txt" ]; then
     exit 1
 fi
 argon_lines='dtoverlay=dwc2,dr_mode=host
-usb_max_current_enable=1'
+usb_max_current_enable=1
+disable_splash=1'
 printf '%s\n' "$argon_lines" | while IFS= read -r line; do
     grep -qxF "$line" "$config_txt" && continue
     case "$line" in
         dtoverlay=dwc2*)
             printf '\n# Argon ONE V5 USB hub / 3.5mm audio\n%s\n' "$line" >> "$config_txt"
+            ;;
+        disable_splash=*)
+            printf '\n# Suppress firmware rainbow splash\n%s\n' "$line" >> "$config_txt"
             ;;
         *)
             printf '%s\n' "$line" >> "$config_txt"

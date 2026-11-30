@@ -395,23 +395,33 @@ def test_stage_installs_files_into_rootfs(tmp_path: Path) -> None:
     assert "select_picom_config" in xsession
     assert "picom-nvidia.conf" not in xsession
     assert "/usr/lib/pideck/picom.conf" in xsession
+    assert "MESA_GLSL_VERSION_OVERRIDE=330" in xsession
     assert "openbox-rc.xml" in xsession
     assert 'name="Frame"' not in (rootfs / "usr/share/pideck/openbox/rc.xml").read_text()
     assert (rootfs / "etc/systemd/system/getty@tty1.service.d/pideck.conf").is_file()
     assert (rootfs / "etc/systemd/system/userconfig.service.d/pideck.conf").is_file()
-    assert "After=userconfig.service" in (FILES / "getty-override.conf").read_text()
-    assert "systemctl enable NetworkManager" in (tmp_path / "chroot-commands").read_text()
-    assert "plymouth-set-default-theme pideck" in (tmp_path / "chroot-commands").read_text()
+    getty = (FILES / "getty-override.conf").read_text()
+    assert "After=userconfig.service" in getty
+    assert "Type=simple" in getty
+    assert "After=pideck-updater.service" not in getty
+    chroot_commands = (tmp_path / "chroot-commands").read_text()
+    assert "systemctl enable NetworkManager" in chroot_commands
+    assert "systemctl mask NetworkManager-wait-online.service" in chroot_commands
+    assert "systemctl mask plymouth-start.service" in chroot_commands
+    assert "plymouth-set-default-theme" not in chroot_commands
     assert (rootfs / "boot/firmware/cmdline.txt").read_text() == (
-        "console=tty1 root=PARTUUID=example quiet splash\n"
+        "console=tty1 root=PARTUUID=example quiet loglevel=3 systemd.show_status=false\n"
     )
     config_txt = (rootfs / "boot/firmware/config.txt").read_text()
     assert "dtoverlay=dwc2,dr_mode=host" in config_txt
     assert "usb_max_current_enable=1" in config_txt
+    assert "disable_splash=1" in config_txt
     assert (rootfs / "etc/X11/xorg.conf.d/99-pideck-vc4.conf").read_text() == (
         FILES / "99-pideck-vc4.conf"
     ).read_text()
-    assert (rootfs / "usr/share/plymouth/themes/pideck/pideck.script").is_file()
+    assert not (rootfs / "usr/share/plymouth/themes/pideck").exists()
+    assert not (FILES / "pideck.plymouth").exists()
+    assert not (FILES / "pideck.script").exists()
     assert (rootfs / "usr/lib/pideck-updater/python/pideck/infrastructure/image_update_daemon.py").is_file()
     assert (rootfs / "etc/systemd/system/pideck-updater.service").is_file()
     assert (rootfs / "etc/systemd/system/pideck-activate.service").is_file()
