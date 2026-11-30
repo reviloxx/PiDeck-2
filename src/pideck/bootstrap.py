@@ -124,31 +124,23 @@ class _PicomSessionResource:
 
 
 class _QtSessionObserver:
-    """Bridge worker-thread session callbacks into Qt signals."""
+    """Bridge worker-thread session callbacks into Qt signals only.
 
-    def __init__(
-        self,
-        window: "LauncherWindow",
-        on_session_end: Callable[[], None] | None = None,
-        on_session_start: Callable[[ApplicationDefinition], None] | None = None,
-        on_session_visible: Callable[[ApplicationDefinition], None] | None = None,
-    ) -> None:
+    Session side effects (overlay teardown, gamepad exclusive mode) must be
+    connected to ``LauncherWindow`` session signals with ``QueuedConnection`` so
+    they never run on the process waiter or visibility threads.
+    """
+
+    def __init__(self, window: "LauncherWindow") -> None:
         """Create an observer for one launcher window."""
         self._window = window
-        self._on_session_end = on_session_end
-        self._on_session_start = on_session_start
-        self._on_session_visible = on_session_visible
 
     def started(self, application: ApplicationDefinition, profile: ApplicationProfile | None) -> None:
         """Forward a successful process start to the window."""
-        if self._on_session_start is not None:
-            self._on_session_start(application)
         self._window.notify_session_started(application, profile)
 
     def visible(self, application: ApplicationDefinition) -> None:
         """Forward application-window readiness to the launcher."""
-        if self._on_session_visible is not None:
-            self._on_session_visible(application)
         self._window.notify_session_visible(application)
 
     def visibility_timeout(self, application: ApplicationDefinition) -> None:
@@ -157,14 +149,10 @@ class _QtSessionObserver:
 
     def finished(self, application: ApplicationDefinition, return_code: int) -> None:
         """Forward process exit and return-to-launcher behavior to the window."""
-        if self._on_session_end is not None:
-            self._on_session_end()
         self._window.notify_session_finished(application, return_code)
 
     def failed(self, application: ApplicationDefinition, message: str) -> None:
         """Forward launch failure feedback to the window."""
-        if self._on_session_end is not None:
-            self._on_session_end()
         self._window.notify_session_failed(application, message)
 
 
@@ -714,11 +702,24 @@ def main(arguments: Sequence[str] | None = None) -> int:
         gamepad_adapter.set_exclusive(False)
         hide_session_overlay()
 
-    session_observer: SessionObserver = _QtSessionObserver(
-        window,
-        end_application_session,
+    session_observer: SessionObserver = _QtSessionObserver(window)
+    # Marshal onto the GUI thread: process-waiter finished/failed and visibility
+    # callbacks must not touch Qt overlays or processEvents off-thread.
+    window.session_finished.connect(
+        lambda *_: end_application_session(),
+        Qt.ConnectionType.QueuedConnection,
+    )
+    window.session_failed.connect(
+        lambda *_: end_application_session(),
+        Qt.ConnectionType.QueuedConnection,
+    )
+    window.session_started.connect(
+        lambda application, _profile: sync_gamepad_exclusive(application),
+        Qt.ConnectionType.QueuedConnection,
+    )
+    window.session_visible.connect(
         sync_gamepad_exclusive,
-        sync_gamepad_exclusive,
+        Qt.ConnectionType.QueuedConnection,
     )
     visibility_detector = X11WindowVisibilityDetector()
     def refresh_policy_for(application: ApplicationDefinition):

@@ -341,6 +341,25 @@ def test_launcher_waits_for_visibility_before_hiding(application: QApplication) 
     window.close()
 
 
+def test_session_finished_restores_launcher(application: QApplication) -> None:
+    """Process exit remaps the launcher after it was hidden for a running app."""
+    window = launcher_window(application)
+    target = window._tiles[0].application
+
+    window.notify_session_started(target, None)
+    application.processEvents()
+    window.notify_session_visible(target)
+    application.processEvents()
+    assert window.isVisible() is False
+
+    window.notify_session_finished(target, 0)
+    application.processEvents()
+
+    assert window.isVisible()
+    assert window._running_identifier is None
+    window.close()
+
+
 def test_visibility_timeout_hides_launcher(application: QApplication) -> None:
     """An unverified window still clears the launcher so it cannot restack."""
     window = launcher_window(application)

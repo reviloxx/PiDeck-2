@@ -4,6 +4,12 @@ Each `## vMAJOR.MINOR.PATCH` section is published as the GitHub release notes
 for that tag and shown in PiDeck under **Settings > About** when the update is
 available. Write for people using PiDeck on a TV; keep it short.
 
+## v0.6.47
+
+- Fixed: Quitting Steam Link (or any app) no longer leaves a black screen;
+  session-end overlay teardown now runs on the Qt thread instead of the
+  process waiter.
+
 ## v0.6.46
 
 - Fixed: NVIDIA/Intel HDMI surround channel map verified on a real AVR (Center
