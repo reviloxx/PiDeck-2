@@ -236,6 +236,31 @@ def _youtube_launch_needs_migration(
     return _YOUTUBE_VAAPI_ENV_MARKER not in _arguments_text(saved)
 
 
+_RETIRED_APPLICATION_IDS = frozenset({"youtube-tv"})
+
+
+def _remove_retired_applications(configuration: Configuration) -> Configuration:
+    """Drop catalog apps that were removed in a later release from saved settings."""
+    remaining = tuple(
+        application
+        for application in configuration.applications
+        if application.identifier not in _RETIRED_APPLICATION_IDS
+    )
+    visible = configuration.home.visible_applications
+    cleaned_visible = (
+        tuple(identifier for identifier in visible if identifier not in _RETIRED_APPLICATION_IDS)
+        if visible
+        else visible
+    )
+    if remaining == configuration.applications and cleaned_visible == visible:
+        return configuration
+    return replace(
+        configuration,
+        applications=remaining,
+        home=replace(configuration.home, visible_applications=cleaned_visible),
+    )
+
+
 def _migrate_catalog_launch_arguments(
     configuration: Configuration,
     catalog: tuple[CatalogEntry, ...],
@@ -318,6 +343,11 @@ def build_dependencies(
             logger.exception("Unable to load application window policy path=%s", policy_path)
     configuration = _apply_window_modes(configuration, window_modes)
     configuration = _apply_catalog_preferred_inputs(configuration, catalog)
+    retired = _remove_retired_applications(configuration)
+    if retired is not configuration:
+        configuration_repository.save(retired)
+        logger.info("Removed retired applications from saved settings")
+        configuration = retired
     if image_mode and catalog:
         migrated = _migrate_catalog_launch_arguments(
             configuration, catalog, device_architecture(),

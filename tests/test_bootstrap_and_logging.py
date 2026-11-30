@@ -6,6 +6,7 @@ from dataclasses import replace
 from pideck.bootstrap import (
     _apply_window_modes,
     _migrate_catalog_launch_arguments,
+    _remove_retired_applications,
     build_dependencies,
 )
 from pideck.domain.catalog import CatalogEntry
@@ -75,6 +76,26 @@ def test_bootstrap_reads_separate_window_policy(tmp_path: Path, monkeypatch: pyt
     result = build_dependencies(repository.path, log_level="WARNING")
     assert result.configuration.applications[0].window_mode is WindowMode.MAXIMIZED
     assert repository.path.read_bytes() == original
+
+
+def test_remove_retired_applications_drops_youtube_tv() -> None:
+    """OTA removes the retired YouTube TV tile from saved home settings."""
+    saved = replace(
+        default_configuration(),
+        applications=(
+            ApplicationDefinition("youtube", "YouTube", "flatpak", arguments=("run", "com.ktechpit.red", "--tv")),
+            ApplicationDefinition("youtube-tv", "YouTube TV", "chromium"),
+            ApplicationDefinition("kodi", "Kodi", "kodi"),
+        ),
+        home=replace(
+            default_configuration().home,
+            visible_applications=("youtube", "youtube-tv", "kodi"),
+        ),
+    )
+    migrated = _remove_retired_applications(saved)
+    assert [app.identifier for app in migrated.applications] == ["youtube", "kodi"]
+    assert migrated.home.visible_applications == ("youtube", "kodi")
+    assert _remove_retired_applications(migrated) is migrated
 
 
 def test_migrate_catalog_launch_arguments_adds_start_maximized() -> None:

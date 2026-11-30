@@ -4,6 +4,11 @@ Each `## vMAJOR.MINOR.PATCH` section is published as the GitHub release notes
 for that tag and shown in PiDeck under **Settings > About** when the update is
 available. Write for people using PiDeck on a TV; keep it short.
 
+## v0.6.43
+
+- Removed: YouTube TV (Chromium app-mode). Use Red YouTube instead; existing
+  YouTube TV tiles are cleared from the home screen after update.
+
 ## v0.6.42
 
 - Changed: Bluetooth settings drop the redundant Refresh button; Enable/Disable,

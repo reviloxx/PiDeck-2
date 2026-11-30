@@ -148,7 +148,7 @@ class ApplicationPlans:
             ]
         packages = tuple(spec["packages"])
         if not packages:
-            # Dependency-only apps (for example YouTube TV) keep shared packages.
+            # Dependency-only apps keep shared packages installed for other tiles.
             return [Step("finishing", action=lambda _progress: None)]
         return [
             Step("preparing", action=lambda _progress: _check_removal(packages)),
