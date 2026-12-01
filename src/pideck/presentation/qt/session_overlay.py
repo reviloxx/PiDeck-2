@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -104,6 +105,7 @@ class SessionOverlay(QDialog):
         center.addStretch(1)
         self._card = QFrame(self)
         self._card.setObjectName("session_overlay_card")
+        self._card.setMinimumWidth(560)
         self._card.setMaximumWidth(760)
         card_layout = QVBoxLayout(self._card)
         card_layout.setContentsMargins(40, 34, 40, 28)
@@ -118,8 +120,14 @@ class SessionOverlay(QDialog):
         card_layout.addWidget(self._message)
         card_layout.addStretch()
 
+        # Shared full-width action column: equal buttons, then muted rate control.
+        actions = QVBoxLayout()
+        actions.setContentsMargins(0, 0, 0, 0)
+        actions.setSpacing(14)
+
         buttons = QHBoxLayout()
-        buttons.addStretch()
+        buttons.setContentsMargins(0, 0, 0, 0)
+        buttons.setSpacing(12)
         self.cancel_button = QPushButton(tr(language, "cancel"), self._card)
         self.cancel_button.setObjectName("settings_back")
         self.confirm_button = QPushButton(tr(language, "session_overlay_confirm"), self._card)
@@ -129,14 +137,16 @@ class SessionOverlay(QDialog):
         for button in (self.cancel_button, self.confirm_button):
             button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
             button.installEventFilter(self)
-            buttons.addWidget(button)
-        card_layout.addLayout(buttons)
+            button.setMinimumWidth(0)
+            button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            buttons.addWidget(button, 1)
+        actions.addLayout(buttons)
 
         self._refresh_row = QWidget(self._card)
         self._refresh_row.setObjectName("session_overlay_refresh")
-        refresh_layout = QHBoxLayout(self._refresh_row)
-        refresh_layout.setContentsMargins(0, 8, 0, 0)
-        refresh_layout.setSpacing(12)
+        refresh_layout = QVBoxLayout(self._refresh_row)
+        refresh_layout.setContentsMargins(0, 0, 0, 0)
+        refresh_layout.setSpacing(6)
         self._refresh_label = QLabel(tr(language, "session_overlay_refresh"), self._refresh_row)
         self._refresh_label.setObjectName("settings_description")
         refresh_layout.addWidget(self._refresh_label)
@@ -145,9 +155,10 @@ class SessionOverlay(QDialog):
         configure_combo_box(self.refresh_rate)
         self.refresh_rate.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.refresh_rate.installEventFilter(self)
-        refresh_layout.addWidget(self.refresh_rate, 1)
-        card_layout.addWidget(self._refresh_row)
+        refresh_layout.addWidget(self.refresh_rate)
+        actions.addWidget(self._refresh_row)
         self._refresh_row.hide()
+        card_layout.addLayout(actions)
 
         center.addWidget(self._card, 0, Qt.AlignmentFlag.AlignCenter)
         center.addStretch(1)
