@@ -111,18 +111,6 @@ class SessionCompositorResource(Protocol):
         ...
 
 
-class SessionRefreshResource(Protocol):
-    """Temporary display refresh-rate override for the active application."""
-
-    def apply(self, application: ApplicationDefinition) -> None:
-        """Apply the effective refresh policy before the application starts."""
-        ...
-
-    def restore(self) -> None:
-        """Restore the saved desktop mode after the application exits."""
-        ...
-
-
 InputHandoffPolicy = Callable[[ApplicationDefinition], bool]
 """Return whether an application must own the exclusive input resource."""
 
@@ -142,7 +130,6 @@ class ApplicationSessionService:
         releases_input: InputHandoffPolicy | None = None,
         compositor_resource: SessionCompositorResource | None = None,
         pauses_compositor: CompositorPausePolicy | None = None,
-        refresh_resource: SessionRefreshResource | None = None,
     ) -> None:
         """Create a session service with injected process and presentation ports.
 
@@ -150,7 +137,6 @@ class ApplicationSessionService:
         resource is handed over; by default every application receives it.
         ``pauses_compositor`` decides whether picom (or similar) is stopped for
         the launch; by default nothing is paused.
-        ``refresh_resource`` optionally modesets refresh rate for the launch.
         """
         self._supervisor = supervisor
         self._observer = observer
@@ -161,8 +147,6 @@ class ApplicationSessionService:
         self._compositor_resource = compositor_resource
         self._pauses_compositor = pauses_compositor or (lambda _: False)
         self._compositor_paused = False
-        self._refresh_resource = refresh_resource
-        self._refresh_applied = False
         self._closed = False
         self._lifecycle_lock = threading.RLock()
         self._snapshot = SessionSnapshot(state=SessionState.IDLE)
@@ -270,7 +254,6 @@ class ApplicationSessionService:
                     raise ProcessError("Application session is closed")
                 self._hand_over_input(self._releases_input(application))
                 self._hand_over_compositor(self._pauses_compositor(application))
-                self._hand_over_refresh(application)
                 handle = self._supervisor.start(
                     self._command_for(application, profile),
                     token,
@@ -290,7 +273,6 @@ class ApplicationSessionService:
                 if not self._closed:
                     self._hand_over_input(False)
                     self._hand_over_compositor(False)
-                    self._hand_over_refresh(None)
             message = str(error)
             self._observer.failed(application, message)
             return LaunchResult(LaunchStatus.FAILED, application, message=message)
@@ -405,7 +387,6 @@ class ApplicationSessionService:
             if not self._closed:
                 self._hand_over_input(False)
                 self._hand_over_compositor(False)
-                self._hand_over_refresh(None)
         self._observer.finished(application, event.return_code)
 
     def _hand_over_input(self, release: bool) -> None:
@@ -432,17 +413,5 @@ class ApplicationSessionService:
         elif self._compositor_paused:
             self._compositor_paused = False
             self._compositor_resource.resume()
-
-    def _hand_over_refresh(self, application: ApplicationDefinition | None) -> None:
-        """Apply a session refresh policy for *application*, or restore afterward."""
-        if self._refresh_resource is None:
-            return
-        if application is not None:
-            self._refresh_applied = True
-            self._refresh_resource.apply(application)
-        elif self._refresh_applied:
-            self._refresh_applied = False
-            self._refresh_resource.restore()
-
 
 _PROFILE_REQUIRED = object()

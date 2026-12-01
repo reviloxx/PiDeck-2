@@ -20,11 +20,7 @@ from pideck.application.session import (
 )
 from pideck.application.settings import SettingsService, SettingsUpdate
 from pideck.application.app_management import ApplicationManagementService
-from pideck.application.catalog import (
-    catalog_refresh_policies,
-    catalog_window_modes,
-    effective_refresh_policy,
-)
+from pideck.application.catalog import catalog_window_modes
 from pideck.application.home_layout import normalize_home, set_application_order
 from pideck.application.input_forwarding import InputForwardingService, should_forward_gamepad
 from pideck.application.updates import ApplicationUpdateService
@@ -49,8 +45,6 @@ from pideck.infrastructure.config.catalog import load_catalog
 from pideck.infrastructure.packages.installed import device_architecture
 from pideck.infrastructure.packages.manager import SystemPackageManager
 from pideck.infrastructure.audio_preferences import AudioPreferencesStore
-from pideck.infrastructure.refresh_policies import RefreshPolicyStore
-from pideck.infrastructure.session.refresh import SessionRefreshController
 from pideck.infrastructure.kodi_acceleration import configure_kodi_acceleration
 from pideck.infrastructure.kodi_audio import configure_kodi_audio
 from pideck.infrastructure.kodi_cec import disable_kodi_cec
@@ -552,8 +546,6 @@ def main(arguments: Sequence[str] | None = None) -> int:
     cec_status_bridge.status_received.connect(handle_cec_status, Qt.ConnectionType.QueuedConnection)
     cec_key_bridge.key_received.connect(handle_cec_key, Qt.ConnectionType.QueuedConnection)
     display_gateway = X11DisplayGateway(DisplayPreferences(parsed_arguments.config.parent / "display.yaml"))
-    refresh_policy_store = RefreshPolicyStore(parsed_arguments.config.parent / "refresh-policies.yaml")
-    catalog_refresh = catalog_refresh_policies(catalog)
     display_hotplug: DisplayHotplugMonitor | None = None
     audio_gateway = PulseAudioGateway()
     audio_preferences = AudioPreferencesStore(parsed_arguments.config.parent / "audio.yaml")
@@ -722,19 +714,6 @@ def main(arguments: Sequence[str] | None = None) -> int:
         Qt.ConnectionType.QueuedConnection,
     )
     visibility_detector = X11WindowVisibilityDetector()
-    def refresh_policy_for(application: ApplicationDefinition):
-        """Resolve catalog defaults with the Settings → Display browser override."""
-        try:
-            browsers_override = refresh_policy_store.load_browsers()
-        except ConfigurationError:
-            logger.warning("Unable to load refresh policies; using catalog defaults", exc_info=True)
-            browsers_override = None
-        return effective_refresh_policy(
-            application.identifier,
-            catalog_policies=catalog_refresh,
-            browsers_override=browsers_override,
-        )
-
     session_service = ApplicationSessionService(
         dependencies.process_supervisor,
         session_observer,
@@ -743,7 +722,6 @@ def main(arguments: Sequence[str] | None = None) -> int:
         releases_input=lambda _app: False,
         compositor_resource=_PicomSessionResource(),
         pauses_compositor=lambda app: app.identifier == "steam-link",
-        refresh_resource=SessionRefreshController(display_gateway, refresh_policy_for),
     )
     key_injector = X11KeyInjector()
     input_forwarding = InputForwardingService(key_injector)
@@ -805,7 +783,9 @@ def main(arguments: Sequence[str] | None = None) -> int:
         if not session_active():
             return
         clear_session_overlay()
-        session_overlay = SessionOverlay(overlay_theme, overlay_language)
+        session_overlay = SessionOverlay(
+            overlay_theme, overlay_language, display=display_gateway,
+        )
         session_overlay.set_connected_inputs(snapshot_connected_inputs())
         session_overlay.return_requested.connect(return_to_pideck_from_overlay)
         session_overlay.dismissed.connect(clear_session_overlay)
@@ -1601,7 +1581,6 @@ def main(arguments: Sequence[str] | None = None) -> int:
             theme,
             current_configuration.settings.language,
             parent,
-            refresh_policies=refresh_policy_store,
         )
         display_window.showFullScreen()
 

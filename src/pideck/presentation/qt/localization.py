@@ -18,6 +18,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "This closes the current app and returns you to the PiDeck home screen."
         ),
         "session_overlay_confirm": "Return home",
+        "session_overlay_refresh": "Refresh rate",
+        "session_overlay_refresh_value": "{rate} Hz",
         "update_restart_title": "Restart to finish the update?",
         "update_restart_message": (
             "PiDeck {version} is ready. Restart now to apply it."
@@ -166,11 +168,6 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "display_output": "Display output",
         "display_mode": "Resolution and refresh rate",
         "display_brightness": "Brightness: {brightness}%",
-        "display_browsers_refresh": "Browsers refresh rate",
-        "display_browsers_catalog": "Catalog default (50 Hz when available)",
-        "display_browsers_hold": "Match desktop (no change)",
-        "display_browsers_max": "Highest available",
-        "display_browsers_saved": "Browser refresh preference saved.",
         "display_apply": "Apply",
         "display_keep": "Keep changes",
         "display_revert": "Revert",
@@ -405,6 +402,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "Die aktuelle App wird geschlossen und Sie kehren zum PiDeck-Startbildschirm zurück."
         ),
         "session_overlay_confirm": "Zur Startseite",
+        "session_overlay_refresh": "Bildwiederholrate",
+        "session_overlay_refresh_value": "{rate} Hz",
         "update_restart_title": "Neu starten, um die Aktualisierung abzuschließen?",
         "update_restart_message": (
             "PiDeck {version} ist bereit. Jetzt neu starten, um sie zu aktivieren."
@@ -554,11 +553,6 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "display_output": "Bildschirmausgang",
         "display_mode": "Auflösung und Bildwiederholrate",
         "display_brightness": "Helligkeit: {brightness} %",
-        "display_browsers_refresh": "Browser-Bildwiederholrate",
-        "display_browsers_catalog": "Katalogstandard (50 Hz wenn verfügbar)",
-        "display_browsers_hold": "Wie Desktop (keine Änderung)",
-        "display_browsers_max": "Höchste verfügbare",
-        "display_browsers_saved": "Browser-Bildwiederholrate gespeichert.",
         "display_apply": "Anwenden",
         "display_keep": "Änderungen behalten",
         "display_revert": "Zurücksetzen",

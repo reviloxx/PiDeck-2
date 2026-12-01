@@ -9,6 +9,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QPixmap
 from PySide6.QtWidgets import QApplication
 
+from pideck.application.ports.display import DisplayMode, DisplayOutput
 from pideck.application.ports.input import InputAction, InputEvent
 from pideck.infrastructure.config.defaults import DEFAULT_THEME
 from pideck.presentation.qt.session_overlay import (
@@ -17,6 +18,27 @@ from pideck.presentation.qt.session_overlay import (
     compose_backdrop,
     grab_is_useful,
 )
+
+
+class _FakeDisplay:
+    """Deterministic display gateway for overlay refresh-rate tests."""
+
+    def __init__(self, modes: tuple[DisplayMode, ...], current: DisplayMode | None = None) -> None:
+        self.modes = modes
+        self.current = current or modes[0]
+        self.applied: list[str] = []
+
+    def inspect(self) -> tuple[DisplayOutput, ...]:
+        return (DisplayOutput("HDMI-1", self.current, self.modes),)
+
+    def primary_name(self) -> str:
+        return "HDMI-1"
+
+    def set_refresh_rate(self, rate: str) -> DisplayMode:
+        self.applied.append(rate)
+        match = next(mode for mode in self.modes if mode.rate == rate)
+        self.current = match
+        return match
 
 
 @pytest.fixture(scope="module")
@@ -179,6 +201,67 @@ def test_open_overlay_refreshes_backdrop_each_time(
     overlay.open_overlay()
     second = overlay._backdrop.cacheKey()
     assert first != second
+    overlay.dismiss()
+
+
+def test_refresh_strip_hidden_with_one_rate(application: QApplication) -> None:
+    """A single rate at the current resolution keeps the strip hidden."""
+    display = _FakeDisplay((DisplayMode("1920x1080", "60.00"),))
+    overlay = SessionOverlay(DEFAULT_THEME, "en", display=display)
+    overlay.open_overlay()
+    assert overlay._refresh_strip.isHidden()
+    overlay.dismiss()
+
+
+def test_refresh_strip_visible_with_multiple_rates(application: QApplication) -> None:
+    """Multiple rates show the muted strip with the current value."""
+    display = _FakeDisplay(
+        (
+            DisplayMode("1920x1080", "60.00"),
+            DisplayMode("1920x1080", "50.00"),
+            DisplayMode("1280x720", "60.00"),
+        ),
+    )
+    overlay = SessionOverlay(DEFAULT_THEME, "en", display=display)
+    overlay.open_overlay()
+    assert overlay._refresh_strip.isVisible()
+    assert overlay._refresh_value.text() == "60.00 Hz"
+    overlay.dismiss()
+
+
+def test_refresh_strip_left_right_applies_rate(application: QApplication) -> None:
+    """Left/Right on the focused strip cycles and applies via the gateway."""
+    display = _FakeDisplay(
+        (
+            DisplayMode("1920x1080", "60.00"),
+            DisplayMode("1920x1080", "50.00"),
+            DisplayMode("1920x1080", "24.00"),
+        ),
+    )
+    overlay = SessionOverlay(DEFAULT_THEME, "en", display=display)
+    overlay.open_overlay()
+    overlay._refresh_strip.setFocus(Qt.FocusReason.OtherFocusReason)
+    overlay.handle_input(InputEvent(InputAction.RIGHT, "gamepad"))
+    # rates_for_resolution sorts descending: 60, 50, 24
+    assert display.applied[-1] == "50.00"
+    assert overlay._refresh_value.text() == "50.00 Hz"
+    overlay.handle_input(InputEvent(InputAction.LEFT, "gamepad"))
+    assert display.applied[-1] == "60.00"
+    overlay.dismiss()
+
+
+def test_down_from_confirm_focuses_refresh_strip(application: QApplication) -> None:
+    """Down from Cancel/Confirm reaches the refresh strip when it is shown."""
+    display = _FakeDisplay(
+        (DisplayMode("1920x1080", "60.00"), DisplayMode("1920x1080", "50.00")),
+    )
+    overlay = SessionOverlay(DEFAULT_THEME, "en", display=display)
+    overlay.open_overlay()
+    overlay.confirm_button.setFocus(Qt.FocusReason.OtherFocusReason)
+    overlay.handle_input(InputEvent(InputAction.DOWN, "gamepad"))
+    assert overlay.focusWidget() is overlay._refresh_strip
+    overlay.handle_input(InputEvent(InputAction.UP, "gamepad"))
+    assert overlay.focusWidget() is overlay.confirm_button
     overlay.dismiss()
 
 

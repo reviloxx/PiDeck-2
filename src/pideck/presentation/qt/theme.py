@@ -269,6 +269,19 @@ def apply_theme(
             border: 1px solid %(overlay_border)s;
             border-radius: 20px;
         }
+        QFrame#session_overlay_refresh {
+            background: transparent;
+            border: none;
+        }
+        QFrame#session_overlay_refresh:focus {
+            background-color: %(active_surface)s;
+            border: 1px solid %(focus)s;
+            border-radius: 8px;
+        }
+        QLabel#session_overlay_refresh_value, QLabel#session_overlay_refresh_affordance {
+            color: %(muted_text)s;
+            font-size: %(settings_body_size)spx;
+        }
         QScrollArea#settings_scroll, QScrollArea#settings_scroll > QWidget > QWidget {
             background: transparent;
             border: none;

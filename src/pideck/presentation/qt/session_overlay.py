@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QHideEvent, QKeyEvent, QPixmap, QResizeEvent
 from PySide6.QtWidgets import (
@@ -15,7 +17,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from pideck.application.ports.display import DisplayError, DisplayGateway, DisplayMode
 from pideck.application.ports.input import InputAction, InputEvent
+from pideck.application.refresh_rate import rates_for_resolution
 from pideck.domain.theme import ThemeDefinition
 
 from .blurred_backdrop import (
@@ -38,6 +42,8 @@ __all__ = [
     "grab_is_useful",
 ]
 
+_LOGGER = logging.getLogger(__name__)
+
 
 class SessionOverlay(QDialog):
     """Stay-on-top home confirmation with a blurred app backdrop."""
@@ -45,11 +51,21 @@ class SessionOverlay(QDialog):
     return_requested = Signal()
     dismissed = Signal()
 
-    def __init__(self, theme: ThemeDefinition, language: str, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        theme: ThemeDefinition,
+        language: str,
+        parent: QWidget | None = None,
+        *,
+        display: DisplayGateway | None = None,
+    ) -> None:
         """Build the overlay; call ``open_overlay`` to show it above an application."""
         super().__init__(parent)
         self._theme = theme
         self._language = language
+        self._display = display
+        self._rates: tuple[str, ...] = ()
+        self._current_rate: str | None = None
         self._backdrop = QPixmap()
         self.setObjectName("session_overlay")
         self.setModal(True)
@@ -114,6 +130,31 @@ class SessionOverlay(QDialog):
             button.installEventFilter(self)
             buttons.addWidget(button)
         card_layout.addLayout(buttons)
+
+        self._refresh_strip = QFrame(self._card)
+        self._refresh_strip.setObjectName("session_overlay_refresh")
+        self._refresh_strip.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self._refresh_strip.installEventFilter(self)
+        refresh_row = QHBoxLayout(self._refresh_strip)
+        refresh_row.setContentsMargins(0, 8, 0, 0)
+        refresh_row.setSpacing(10)
+        self._refresh_label = QLabel(tr(language, "session_overlay_refresh"), self._refresh_strip)
+        self._refresh_label.setObjectName("settings_description")
+        refresh_row.addWidget(self._refresh_label)
+        refresh_row.addStretch(1)
+        self._refresh_prev = QLabel("‹", self._refresh_strip)
+        self._refresh_prev.setObjectName("session_overlay_refresh_affordance")
+        refresh_row.addWidget(self._refresh_prev)
+        self._refresh_value = QLabel(self._refresh_strip)
+        self._refresh_value.setObjectName("session_overlay_refresh_value")
+        self._refresh_value.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        refresh_row.addWidget(self._refresh_value)
+        self._refresh_next = QLabel("›", self._refresh_strip)
+        self._refresh_next.setObjectName("session_overlay_refresh_affordance")
+        refresh_row.addWidget(self._refresh_next)
+        card_layout.addWidget(self._refresh_strip)
+        self._refresh_strip.hide()
+
         center.addWidget(self._card, 0, Qt.AlignmentFlag.AlignCenter)
         center.addStretch(1)
         root.addLayout(center)
@@ -153,6 +194,7 @@ class SessionOverlay(QDialog):
         self._backdrop = compose_backdrop(capture_blurred_screen(), fill)
         self._backdrop_label.setPixmap(self._backdrop)
         self._update_clock()
+        self._sync_refresh_strip()
         present_fullscreen(self, stays_on_top=True)
         self._backdrop_label.setGeometry(self.rect())
         self._backdrop_label.lower()
@@ -180,11 +222,29 @@ class SessionOverlay(QDialog):
             return
         if event.action in (InputAction.MENU, InputAction.HOME, InputAction.BACK):
             self.dismiss()
-        elif event.action is InputAction.ACTIVATE:
-            focus = self.focusWidget()
+            return
+        focus = self.focusWidget()
+        if focus is self._refresh_strip and self._refresh_strip.isVisible():
+            if event.action is InputAction.LEFT:
+                self._cycle_refresh(-1)
+                return
+            if event.action is InputAction.RIGHT:
+                self._cycle_refresh(1)
+                return
+            if event.action is InputAction.UP:
+                self.confirm_button.setFocus(Qt.FocusReason.OtherFocusReason)
+                return
+            if event.action is InputAction.ACTIVATE:
+                return
+        if event.action is InputAction.ACTIVATE:
             if isinstance(focus, QPushButton):
                 focus.click()
-        elif event.action in (InputAction.LEFT, InputAction.RIGHT):
+            return
+        if event.action is InputAction.DOWN and isinstance(focus, QPushButton):
+            if self._refresh_strip.isVisible():
+                self._refresh_strip.setFocus(Qt.FocusReason.OtherFocusReason)
+            return
+        if event.action in (InputAction.LEFT, InputAction.RIGHT):
             target = self.confirm_button if event.action is InputAction.RIGHT else self.cancel_button
             target.setFocus(Qt.FocusReason.OtherFocusReason)
 
@@ -192,6 +252,9 @@ class SessionOverlay(QDialog):
         """Enter activates the focused button; Escape stays in the application."""
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
             focus = self.focusWidget()
+            if focus is self._refresh_strip:
+                event.accept()
+                return
             if isinstance(focus, QPushButton):
                 focus.click()
             event.accept()
@@ -199,6 +262,24 @@ class SessionOverlay(QDialog):
         if event.key() == Qt.Key.Key_Escape:
             event.accept()
             return
+        if self.focusWidget() is self._refresh_strip and self._refresh_strip.isVisible():
+            if event.key() == Qt.Key.Key_Left:
+                self._cycle_refresh(-1)
+                event.accept()
+                return
+            if event.key() == Qt.Key.Key_Right:
+                self._cycle_refresh(1)
+                event.accept()
+                return
+            if event.key() == Qt.Key.Key_Up:
+                self.confirm_button.setFocus(Qt.FocusReason.OtherFocusReason)
+                event.accept()
+                return
+        if event.key() == Qt.Key.Key_Down and isinstance(self.focusWidget(), QPushButton):
+            if self._refresh_strip.isVisible():
+                self._refresh_strip.setFocus(Qt.FocusReason.OtherFocusReason)
+                event.accept()
+                return
         if event.key() in (Qt.Key.Key_Left, Qt.Key.Key_Right):
             target = self.confirm_button if event.key() == Qt.Key.Key_Right else self.cancel_button
             target.setFocus(Qt.FocusReason.OtherFocusReason)
@@ -207,19 +288,31 @@ class SessionOverlay(QDialog):
         super().keyPressEvent(event)
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
-        """Move between cancel and confirm with left and right."""
-        if (
-            event.type() == QEvent.Type.KeyPress
-            and isinstance(event, QKeyEvent)
-            and watched in (self.cancel_button, self.confirm_button)
-        ):
-            if event.key() in (Qt.Key.Key_Left, Qt.Key.Key_Right):
-                target = self.confirm_button if event.key() == Qt.Key.Key_Right else self.cancel_button
-                target.setFocus(Qt.FocusReason.OtherFocusReason)
-                return True
-            if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
-                watched.click()
-                return True
+        """Move between cancel, confirm, and the refresh strip."""
+        if event.type() == QEvent.Type.KeyPress and isinstance(event, QKeyEvent):
+            if watched in (self.cancel_button, self.confirm_button):
+                if event.key() in (Qt.Key.Key_Left, Qt.Key.Key_Right):
+                    target = self.confirm_button if event.key() == Qt.Key.Key_Right else self.cancel_button
+                    target.setFocus(Qt.FocusReason.OtherFocusReason)
+                    return True
+                if event.key() == Qt.Key.Key_Down and self._refresh_strip.isVisible():
+                    self._refresh_strip.setFocus(Qt.FocusReason.OtherFocusReason)
+                    return True
+                if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+                    watched.click()
+                    return True
+            if watched is self._refresh_strip and self._refresh_strip.isVisible():
+                if event.key() == Qt.Key.Key_Left:
+                    self._cycle_refresh(-1)
+                    return True
+                if event.key() == Qt.Key.Key_Right:
+                    self._cycle_refresh(1)
+                    return True
+                if event.key() == Qt.Key.Key_Up:
+                    self.confirm_button.setFocus(Qt.FocusReason.OtherFocusReason)
+                    return True
+                if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+                    return True
         return super().eventFilter(watched, event)
 
     def _update_clock(self) -> None:
@@ -233,3 +326,67 @@ class SessionOverlay(QDialog):
         self._backdrop = QPixmap()
         self._backdrop_label.clear()
         self.return_requested.emit()
+
+    def _sync_refresh_strip(self) -> None:
+        """Show supported rates for the active resolution when more than one exists."""
+        self._rates = ()
+        self._current_rate = None
+        if self._display is None:
+            self._refresh_strip.hide()
+            return
+        try:
+            outputs = self._display.inspect()
+        except DisplayError:
+            _LOGGER.debug("Unable to inspect display for overlay refresh strip", exc_info=True)
+            self._refresh_strip.hide()
+            return
+        if not outputs:
+            self._refresh_strip.hide()
+            return
+        output = outputs[0]
+        # Prefer primary when the gateway exposes it; otherwise first active output.
+        primary = getattr(self._display, "primary_name", None)
+        if callable(primary):
+            try:
+                name = primary()
+            except DisplayError:
+                name = None
+            if isinstance(name, str):
+                for candidate in outputs:
+                    if candidate.name == name:
+                        output = candidate
+                        break
+        rates = rates_for_resolution(output.modes, output.current.resolution)
+        self._rates = rates
+        self._current_rate = output.current.rate
+        if len(rates) < 2:
+            self._refresh_strip.hide()
+            return
+        self._update_refresh_value()
+        self._refresh_strip.show()
+
+    def _update_refresh_value(self) -> None:
+        """Render the current rate into the muted strip."""
+        rate = self._current_rate or ""
+        self._refresh_value.setText(tr(self._language, "session_overlay_refresh_value", rate=rate))
+
+    def _cycle_refresh(self, step: int) -> None:
+        """Move to the next/previous supported rate and apply it immediately."""
+        if self._display is None or len(self._rates) < 2:
+            return
+        current = self._current_rate
+        if current in self._rates:
+            index = self._rates.index(current)
+        else:
+            index = 0
+        next_rate = self._rates[(index + step) % len(self._rates)]
+        try:
+            mode = self._display.set_refresh_rate(next_rate)
+        except DisplayError:
+            _LOGGER.warning("Unable to set overlay refresh rate to %s", next_rate, exc_info=True)
+            return
+        if isinstance(mode, DisplayMode):
+            self._current_rate = mode.rate
+        else:
+            self._current_rate = next_rate
+        self._update_refresh_value()

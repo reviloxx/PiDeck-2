@@ -7,18 +7,13 @@ from typing import Any
 import yaml
 
 from pideck.domain.catalog import CatalogEntry, InstallMethod, InstallSpec, UserDefault
-from pideck.domain.configuration import RefreshRateKind, RefreshRatePolicy, WindowMode
-from pideck.domain.errors import ConfigurationError, ConfigurationValidationError
+from pideck.domain.configuration import WindowMode
+from pideck.domain.errors import ConfigurationError
 from pideck.infrastructure.config.parser import YamlConfigurationParser
 
-_CATALOG_KEYS = {"install", "user_defaults", "window", "refresh"}
+_CATALOG_KEYS = {"install", "user_defaults", "window"}
 _SPEC_KEYS = {"method", "packages", "dependencies", "flatpak", "url", "sha256", "executable", "arguments"}
 _ARCHITECTURE = re.compile(r"[a-z0-9]+")
-_NAMED_REFRESH = frozenset({
-    RefreshRateKind.HOLD.value,
-    RefreshRateKind.PREFER_50.value,
-    RefreshRateKind.PREFER_MAX.value,
-})
 
 
 def load_catalog(path: Path) -> tuple[CatalogEntry, ...]:
@@ -64,31 +59,12 @@ def _parse_entry(parser: YamlConfigurationParser, raw: Any, index: int, base: Pa
         for item in _list(raw.get("user_defaults", []), f"applications[{index}].user_defaults")
     )
     window = raw.get("window")
-    refresh = raw.get("refresh")
     return CatalogEntry(
         application=application,
         install=install,
         user_defaults=defaults,
         window_mode=WindowMode(window) if window is not None else None,
-        refresh_policy=_parse_refresh(refresh, f"applications[{index}].refresh"),
     )
-
-
-def _parse_refresh(raw: Any, context: str) -> RefreshRatePolicy | None:
-    """Parse catalog refresh policies (named kinds only; exact rates are Settings-only)."""
-    if raw is None:
-        return None
-    if not isinstance(raw, str) or not raw.strip():
-        raise ConfigurationError(f"{context} must be a non-empty string")
-    value = raw.strip()
-    if value not in _NAMED_REFRESH:
-        raise ConfigurationError(
-            f"{context} must be one of: {', '.join(sorted(_NAMED_REFRESH))}"
-        )
-    try:
-        return RefreshRatePolicy.from_storage(value)
-    except ConfigurationValidationError as error:
-        raise ConfigurationError(f"{context}: {error}") from error
 
 
 def _parse_spec(raw: Any, context: str) -> InstallSpec:

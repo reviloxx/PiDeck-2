@@ -18,10 +18,7 @@ from pideck.application.ports.display import (
     DisplayError,
     DisplayMode,
     DisplayOutput,
-    SessionDisplayOverride,
 )
-from pideck.application.refresh_rate import select_refresh_mode
-from pideck.domain.configuration import RefreshRatePolicy
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -389,75 +386,71 @@ class X11DisplayGateway:
         self._apply_brightness(clamped)
         self._preferences.save_brightness(clamped)
 
-    def apply_session_refresh(self, policy: RefreshRatePolicy) -> SessionDisplayOverride | None:
-        """Apply a same-resolution refresh policy without the Settings watchdog.
+    def set_refresh_rate(self, rate: str) -> DisplayMode:
+        """Apply *rate* at the current resolution, persist it, and return the mode.
 
-        Returns an override handle when the mode changed, otherwise ``None``.
-        Skips when a guarded Settings change owns the outputs.
+        No-ops (returning the current mode) when a Settings change is active, the
+        rate is missing/unsupported, or the mode is already active.
         """
+        target_rate = rate.strip()
         if self._change_in_progress():
-            _LOGGER.info("Skipping session refresh; a Settings display change is active")
-            return None
+            _LOGGER.info("Skipping refresh-rate change; a Settings display change is active")
+            outputs = self._inspect_best_effort()
+            output = self._session_target(outputs) if outputs else None
+            if output is None:
+                raise DisplayError("No configurable active X11 displays were found", code="no_outputs")
+            return output.current
         try:
             outputs = self._inspect()
         except DisplayError:
-            _LOGGER.warning("Unable to inspect outputs for session refresh", exc_info=True)
-            return None
+            _LOGGER.warning("Unable to inspect outputs for refresh-rate change", exc_info=True)
+            raise
         output = self._session_target(outputs)
         if output is None:
-            return None
-        target = select_refresh_mode(output.current, output.modes, policy)
+            raise DisplayError("No configurable active X11 displays were found", code="no_outputs")
+        if not target_rate:
+            return output.current
+        target = next(
+            (
+                mode
+                for mode in output.modes
+                if mode.resolution == output.current.resolution and mode.rate == target_rate
+            ),
+            None,
+        )
         if target is None:
-            return None
-        previous = output.current
+            _LOGGER.info(
+                "Refresh rate %s Hz unavailable at %s on %s",
+                target_rate,
+                output.current.resolution,
+                output.name,
+            )
+            return output.current
+        if target == output.current:
+            return output.current
         try:
             self._apply(output.name, target, primary=True)
         except DisplayError:
             _LOGGER.warning(
-                "Unable to apply session refresh %s Hz on %s",
+                "Unable to apply refresh rate %s Hz on %s",
                 target.rate,
                 output.name,
                 exc_info=True,
             )
-            return None
-        return SessionDisplayOverride(output.name, previous)
+            raise
+        try:
+            self._preferences.save(output.name, target)
+        except DisplayError:
+            _LOGGER.warning("Unable to persist refresh rate for %s", output.name, exc_info=True)
+            raise
+        return target
 
-    def restore_session_refresh(self, override: SessionDisplayOverride | None) -> None:
-        """Restore the saved desktop mode for the overridden output, else *previous*."""
-        if override is None:
-            return
-        if self._change_in_progress():
-            _LOGGER.info("Skipping session refresh restore; a Settings display change is active")
-            return
+    def _inspect_best_effort(self) -> tuple[DisplayOutput, ...]:
+        """Return inspected outputs or an empty tuple when the backend fails."""
         try:
-            outputs = {item.name: item for item in self._inspect()}
+            return self._inspect()
         except DisplayError:
-            _LOGGER.warning("Unable to inspect outputs for session refresh restore", exc_info=True)
-            return
-        output = outputs.get(override.output)
-        if output is None:
-            return
-        preferences = self._preferences.load()
-        saved = preferences.get(override.output)
-        desired = saved if saved is not None and saved in output.modes else override.previous
-        if desired not in output.modes:
-            _LOGGER.warning(
-                "Session refresh restore mode unavailable for %s: %s@%s",
-                override.output,
-                desired.resolution,
-                desired.rate,
-            )
-            return
-        if desired == output.current:
-            return
-        try:
-            self._apply(override.output, desired, primary=True)
-        except DisplayError:
-            _LOGGER.warning(
-                "Unable to restore session refresh on %s",
-                override.output,
-                exc_info=True,
-            )
+            return ()
 
     def _session_target(self, outputs: tuple[DisplayOutput, ...]) -> DisplayOutput | None:
         """Prefer the RandR primary output, else the first active output."""

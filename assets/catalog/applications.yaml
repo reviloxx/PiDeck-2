@@ -3,7 +3,6 @@
 # Shared keys match pideck.yaml applications. Catalog-only keys are never
 # written to pideck.yaml, so saved settings stay readable by older releases:
 #   window         default window mode (overridden by window-modes.yaml)
-#   refresh        session refresh-rate policy: hold | prefer-50 | prefer-max
 #   install        per Debian architecture: method apt, flatpak or deb
 #                  apt:     packages (installed and removed with the app),
 #                           dependencies (installed, never removed)
@@ -20,7 +19,6 @@ applications:
     icon: ../assets/icons/kodi.svg
     preferred_input: cec
     cec: keyboard
-    refresh: hold
     install:
       amd64: {method: apt, packages: [kodi]}
       arm64: {method: apt, packages: [kodi]}
@@ -35,7 +33,6 @@ applications:
     preferred_input: cec
     cec: keyboard
     window: maximized
-    refresh: prefer-50
     install:
       # Best-effort NVIDIA VA-API for QtWebEngine on x86; Red may still force software decode.
       amd64:
@@ -56,7 +53,6 @@ applications:
     arguments: [run, com.valvesoftware.SteamLink]
     icon: ../assets/icons/steam-link.svg
     preferred_input: gamepad
-    refresh: prefer-max
     install:
       amd64: {method: flatpak, flatpak: com.valvesoftware.SteamLink}
       arm64:
@@ -82,7 +78,6 @@ applications:
     icon: ../assets/icons/chromium.svg
     preferred_input: mouse
     window: maximized
-    refresh: prefer-50
     install:
       amd64: {method: apt, packages: [chromium, chromium-l10n]}
       arm64: {method: apt, packages: [chromium, chromium-l10n, rpi-chromium-mods]}
@@ -93,7 +88,6 @@ applications:
     icon: ../assets/icons/chrome.svg
     preferred_input: mouse
     window: maximized
-    refresh: prefer-50
     install:
       amd64:
         method: apt
@@ -111,7 +105,6 @@ applications:
     icon: ../assets/icons/brave.svg
     preferred_input: mouse
     window: maximized
-    refresh: prefer-50
     install:
       amd64:
         method: apt
@@ -128,7 +121,6 @@ applications:
     icon: ../assets/icons/firefox.svg
     preferred_input: mouse
     window: maximized
-    refresh: prefer-50
     install:
       amd64: {method: apt, packages: [firefox-esr, firefox-esr-l10n-de], dependencies: [libavcodec61]}
       arm64: {method: apt, packages: [firefox-esr, firefox-esr-l10n-de], dependencies: [libavcodec61]}
@@ -139,7 +131,6 @@ applications:
     icon: ../assets/icons/moonlight.svg
     preferred_input: mouse
     window: fullscreen
-    refresh: prefer-max
     install:
       amd64: {method: flatpak, flatpak: com.moonlight_stream.Moonlight}
       arm64:
@@ -153,7 +144,6 @@ applications:
     icon: ../assets/icons/retroarch.svg
     preferred_input: gamepad
     window: maximized
-    refresh: prefer-max
     install:
       amd64: {method: apt, packages: [retroarch, libretro-mgba]}
       arm64: {method: apt, packages: [retroarch, libretro-mgba]}
