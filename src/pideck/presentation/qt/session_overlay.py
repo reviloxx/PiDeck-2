@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import logging
 
-from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QSignalBlocker, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QHideEvent, QKeyEvent, QPixmap, QResizeEvent
 from PySide6.QtWidgets import (
     QApplication,
+    QComboBox,
     QDialog,
     QFrame,
     QHBoxLayout,
@@ -31,7 +32,7 @@ from .blurred_backdrop import (
 from .connected_inputs import ConnectedInputs, ConnectedInputsStrip
 from .fullscreen import cancel_fullscreen_reassert, present_fullscreen
 from .localization import clock_text, tr
-from .theme import apply_theme
+from .theme import SettingsComboBox, apply_theme, configure_combo_box
 
 # Re-export blur helpers for existing tests and callers.
 __all__ = [
@@ -65,7 +66,7 @@ class SessionOverlay(QDialog):
         self._language = language
         self._display = display
         self._rates: tuple[str, ...] = ()
-        self._current_rate: str | None = None
+        self._popup: tuple[QComboBox, int] | None = None
         self._backdrop = QPixmap()
         self.setObjectName("session_overlay")
         self.setModal(True)
@@ -131,29 +132,22 @@ class SessionOverlay(QDialog):
             buttons.addWidget(button)
         card_layout.addLayout(buttons)
 
-        self._refresh_strip = QFrame(self._card)
-        self._refresh_strip.setObjectName("session_overlay_refresh")
-        self._refresh_strip.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self._refresh_strip.installEventFilter(self)
-        refresh_row = QHBoxLayout(self._refresh_strip)
-        refresh_row.setContentsMargins(0, 8, 0, 0)
-        refresh_row.setSpacing(10)
-        self._refresh_label = QLabel(tr(language, "session_overlay_refresh"), self._refresh_strip)
+        self._refresh_row = QWidget(self._card)
+        self._refresh_row.setObjectName("session_overlay_refresh")
+        refresh_layout = QHBoxLayout(self._refresh_row)
+        refresh_layout.setContentsMargins(0, 8, 0, 0)
+        refresh_layout.setSpacing(12)
+        self._refresh_label = QLabel(tr(language, "session_overlay_refresh"), self._refresh_row)
         self._refresh_label.setObjectName("settings_description")
-        refresh_row.addWidget(self._refresh_label)
-        refresh_row.addStretch(1)
-        self._refresh_prev = QLabel("‹", self._refresh_strip)
-        self._refresh_prev.setObjectName("session_overlay_refresh_affordance")
-        refresh_row.addWidget(self._refresh_prev)
-        self._refresh_value = QLabel(self._refresh_strip)
-        self._refresh_value.setObjectName("session_overlay_refresh_value")
-        self._refresh_value.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        refresh_row.addWidget(self._refresh_value)
-        self._refresh_next = QLabel("›", self._refresh_strip)
-        self._refresh_next.setObjectName("session_overlay_refresh_affordance")
-        refresh_row.addWidget(self._refresh_next)
-        card_layout.addWidget(self._refresh_strip)
-        self._refresh_strip.hide()
+        refresh_layout.addWidget(self._refresh_label)
+        self.refresh_rate = SettingsComboBox(self._refresh_row)
+        self.refresh_rate.setObjectName("settings_control")
+        configure_combo_box(self.refresh_rate)
+        self.refresh_rate.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.refresh_rate.installEventFilter(self)
+        refresh_layout.addWidget(self.refresh_rate, 1)
+        card_layout.addWidget(self._refresh_row)
+        self._refresh_row.hide()
 
         center.addWidget(self._card, 0, Qt.AlignmentFlag.AlignCenter)
         center.addStretch(1)
@@ -170,6 +164,7 @@ class SessionOverlay(QDialog):
 
         self.cancel_button.clicked.connect(self.dismiss)
         self.confirm_button.clicked.connect(self._request_return)
+        self.refresh_rate.activated.connect(self._apply_selected_rate)
         self._clock_timer = QTimer(self)
         self._clock_timer.setInterval(1000)
         self._clock_timer.timeout.connect(self._update_clock)
@@ -194,7 +189,7 @@ class SessionOverlay(QDialog):
         self._backdrop = compose_backdrop(capture_blurred_screen(), fill)
         self._backdrop_label.setPixmap(self._backdrop)
         self._update_clock()
-        self._sync_refresh_strip()
+        self._sync_refresh_dropdown()
         present_fullscreen(self, stays_on_top=True)
         self._backdrop_label.setGeometry(self.rect())
         self._backdrop_label.lower()
@@ -204,6 +199,7 @@ class SessionOverlay(QDialog):
 
     def hideEvent(self, event: QHideEvent) -> None:
         """Cancel pending fullscreen reasserts when the overlay hides."""
+        self._close_popup(restore=False)
         cancel_fullscreen_reassert(self)
         super().hideEvent(event)
 
@@ -220,39 +216,50 @@ class SessionOverlay(QDialog):
         """Route remote/gamepad input; MENU/BACK abort, ACTIVATE clicks focus."""
         if not event.pressed:
             return
+        if self._popup is not None:
+            combo, initial = self._popup
+            if event.action in (InputAction.UP, InputAction.DOWN):
+                step = -1 if event.action is InputAction.UP else 1
+                combo.setCurrentIndex(max(0, min(combo.count() - 1, combo.currentIndex() + step)))
+            elif event.action is InputAction.ACTIVATE:
+                self._close_popup(restore=False)
+                self._apply_selected_rate()
+            elif event.action in (InputAction.BACK, InputAction.MENU, InputAction.HOME):
+                combo.setCurrentIndex(initial)
+                self._close_popup(restore=False)
+            return
         if event.action in (InputAction.MENU, InputAction.HOME, InputAction.BACK):
             self.dismiss()
             return
         focus = self.focusWidget()
-        if focus is self._refresh_strip and self._refresh_strip.isVisible():
-            if event.action is InputAction.LEFT:
-                self._cycle_refresh(-1)
-                return
-            if event.action is InputAction.RIGHT:
-                self._cycle_refresh(1)
-                return
-            if event.action is InputAction.UP:
-                self.confirm_button.setFocus(Qt.FocusReason.OtherFocusReason)
-                return
-            if event.action is InputAction.ACTIVATE:
-                return
         if event.action is InputAction.ACTIVATE:
+            if isinstance(focus, QComboBox) and focus is self.refresh_rate and self.refresh_rate.isVisible():
+                self._popup = (focus, focus.currentIndex())
+                focus.showPopup()
+                return
             if isinstance(focus, QPushButton):
                 focus.click()
             return
         if event.action is InputAction.DOWN and isinstance(focus, QPushButton):
-            if self._refresh_strip.isVisible():
-                self._refresh_strip.setFocus(Qt.FocusReason.OtherFocusReason)
+            if self._refresh_row.isVisible():
+                self.refresh_rate.setFocus(Qt.FocusReason.OtherFocusReason)
+            return
+        if event.action is InputAction.UP and focus is self.refresh_rate:
+            self.confirm_button.setFocus(Qt.FocusReason.OtherFocusReason)
             return
         if event.action in (InputAction.LEFT, InputAction.RIGHT):
+            if focus is self.refresh_rate:
+                return
             target = self.confirm_button if event.action is InputAction.RIGHT else self.cancel_button
             target.setFocus(Qt.FocusReason.OtherFocusReason)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
-        """Enter activates the focused button; Escape stays in the application."""
+        """Enter activates the focused control; Escape stays in the application."""
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
             focus = self.focusWidget()
-            if focus is self._refresh_strip:
+            if isinstance(focus, QComboBox) and focus is self.refresh_rate and self.refresh_rate.isVisible():
+                self._popup = (focus, focus.currentIndex())
+                focus.showPopup()
                 event.accept()
                 return
             if isinstance(focus, QPushButton):
@@ -262,25 +269,20 @@ class SessionOverlay(QDialog):
         if event.key() == Qt.Key.Key_Escape:
             event.accept()
             return
-        if self.focusWidget() is self._refresh_strip and self._refresh_strip.isVisible():
-            if event.key() == Qt.Key.Key_Left:
-                self._cycle_refresh(-1)
-                event.accept()
-                return
-            if event.key() == Qt.Key.Key_Right:
-                self._cycle_refresh(1)
-                event.accept()
-                return
+        if self.focusWidget() is self.refresh_rate and self._refresh_row.isVisible():
             if event.key() == Qt.Key.Key_Up:
                 self.confirm_button.setFocus(Qt.FocusReason.OtherFocusReason)
                 event.accept()
                 return
         if event.key() == Qt.Key.Key_Down and isinstance(self.focusWidget(), QPushButton):
-            if self._refresh_strip.isVisible():
-                self._refresh_strip.setFocus(Qt.FocusReason.OtherFocusReason)
+            if self._refresh_row.isVisible():
+                self.refresh_rate.setFocus(Qt.FocusReason.OtherFocusReason)
                 event.accept()
                 return
         if event.key() in (Qt.Key.Key_Left, Qt.Key.Key_Right):
+            if self.focusWidget() is self.refresh_rate:
+                event.accept()
+                return
             target = self.confirm_button if event.key() == Qt.Key.Key_Right else self.cancel_button
             target.setFocus(Qt.FocusReason.OtherFocusReason)
             event.accept()
@@ -288,30 +290,26 @@ class SessionOverlay(QDialog):
         super().keyPressEvent(event)
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
-        """Move between cancel, confirm, and the refresh strip."""
+        """Move between cancel, confirm, and the refresh-rate dropdown."""
         if event.type() == QEvent.Type.KeyPress and isinstance(event, QKeyEvent):
             if watched in (self.cancel_button, self.confirm_button):
                 if event.key() in (Qt.Key.Key_Left, Qt.Key.Key_Right):
                     target = self.confirm_button if event.key() == Qt.Key.Key_Right else self.cancel_button
                     target.setFocus(Qt.FocusReason.OtherFocusReason)
                     return True
-                if event.key() == Qt.Key.Key_Down and self._refresh_strip.isVisible():
-                    self._refresh_strip.setFocus(Qt.FocusReason.OtherFocusReason)
+                if event.key() == Qt.Key.Key_Down and self._refresh_row.isVisible():
+                    self.refresh_rate.setFocus(Qt.FocusReason.OtherFocusReason)
                     return True
                 if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
                     watched.click()
                     return True
-            if watched is self._refresh_strip and self._refresh_strip.isVisible():
-                if event.key() == Qt.Key.Key_Left:
-                    self._cycle_refresh(-1)
-                    return True
-                if event.key() == Qt.Key.Key_Right:
-                    self._cycle_refresh(1)
+            if watched is self.refresh_rate and self._refresh_row.isVisible():
+                if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+                    self._popup = (self.refresh_rate, self.refresh_rate.currentIndex())
+                    self.refresh_rate.showPopup()
                     return True
                 if event.key() == Qt.Key.Key_Up:
                     self.confirm_button.setFocus(Qt.FocusReason.OtherFocusReason)
-                    return True
-                if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
                     return True
         return super().eventFilter(watched, event)
 
@@ -327,24 +325,33 @@ class SessionOverlay(QDialog):
         self._backdrop_label.clear()
         self.return_requested.emit()
 
-    def _sync_refresh_strip(self) -> None:
+    def _close_popup(self, *, restore: bool) -> None:
+        """Hide an open refresh-rate popup, optionally restoring the prior index."""
+        if self._popup is None:
+            return
+        combo, initial = self._popup
+        self._popup = None
+        if restore:
+            combo.setCurrentIndex(initial)
+        combo.hidePopup()
+
+    def _sync_refresh_dropdown(self) -> None:
         """Show supported rates for the active resolution when more than one exists."""
         self._rates = ()
-        self._current_rate = None
+        self._close_popup(restore=False)
         if self._display is None:
-            self._refresh_strip.hide()
+            self._refresh_row.hide()
             return
         try:
             outputs = self._display.inspect()
         except DisplayError:
-            _LOGGER.debug("Unable to inspect display for overlay refresh strip", exc_info=True)
-            self._refresh_strip.hide()
+            _LOGGER.debug("Unable to inspect display for overlay refresh dropdown", exc_info=True)
+            self._refresh_row.hide()
             return
         if not outputs:
-            self._refresh_strip.hide()
+            self._refresh_row.hide()
             return
         output = outputs[0]
-        # Prefer primary when the gateway exposes it; otherwise first active output.
         primary = getattr(self._display, "primary_name", None)
         if callable(primary):
             try:
@@ -358,35 +365,36 @@ class SessionOverlay(QDialog):
                         break
         rates = rates_for_resolution(output.modes, output.current.resolution)
         self._rates = rates
-        self._current_rate = output.current.rate
         if len(rates) < 2:
-            self._refresh_strip.hide()
+            self._refresh_row.hide()
             return
-        self._update_refresh_value()
-        self._refresh_strip.show()
+        with QSignalBlocker(self.refresh_rate):
+            self.refresh_rate.clear()
+            selected = 0
+            for index, rate in enumerate(rates):
+                self.refresh_rate.addItem(
+                    tr(self._language, "session_overlay_refresh_value", rate=rate),
+                    rate,
+                )
+                if rate == output.current.rate:
+                    selected = index
+            self.refresh_rate.setCurrentIndex(selected)
+        self._refresh_row.show()
 
-    def _update_refresh_value(self) -> None:
-        """Render the current rate into the muted strip."""
-        rate = self._current_rate or ""
-        self._refresh_value.setText(tr(self._language, "session_overlay_refresh_value", rate=rate))
-
-    def _cycle_refresh(self, step: int) -> None:
-        """Move to the next/previous supported rate and apply it immediately."""
-        if self._display is None or len(self._rates) < 2:
+    def _apply_selected_rate(self, _index: int | None = None) -> None:
+        """Apply the dropdown selection at the current resolution."""
+        if self._display is None or not self._refresh_row.isVisible():
             return
-        current = self._current_rate
-        if current in self._rates:
-            index = self._rates.index(current)
-        else:
-            index = 0
-        next_rate = self._rates[(index + step) % len(self._rates)]
+        rate = self.refresh_rate.currentData()
+        if not isinstance(rate, str) or not rate:
+            return
         try:
-            mode = self._display.set_refresh_rate(next_rate)
+            mode = self._display.set_refresh_rate(rate)
         except DisplayError:
-            _LOGGER.warning("Unable to set overlay refresh rate to %s", next_rate, exc_info=True)
+            _LOGGER.warning("Unable to set overlay refresh rate to %s", rate, exc_info=True)
             return
-        if isinstance(mode, DisplayMode):
-            self._current_rate = mode.rate
-        else:
-            self._current_rate = next_rate
-        self._update_refresh_value()
+        applied = mode.rate if isinstance(mode, DisplayMode) else rate
+        index = self.refresh_rate.findData(applied)
+        if index >= 0 and index != self.refresh_rate.currentIndex():
+            with QSignalBlocker(self.refresh_rate):
+                self.refresh_rate.setCurrentIndex(index)

@@ -204,17 +204,17 @@ def test_open_overlay_refreshes_backdrop_each_time(
     overlay.dismiss()
 
 
-def test_refresh_strip_hidden_with_one_rate(application: QApplication) -> None:
-    """A single rate at the current resolution keeps the strip hidden."""
+def test_refresh_dropdown_hidden_with_one_rate(application: QApplication) -> None:
+    """A single rate at the current resolution keeps the dropdown hidden."""
     display = _FakeDisplay((DisplayMode("1920x1080", "60.00"),))
     overlay = SessionOverlay(DEFAULT_THEME, "en", display=display)
     overlay.open_overlay()
-    assert overlay._refresh_strip.isHidden()
+    assert overlay._refresh_row.isHidden()
     overlay.dismiss()
 
 
-def test_refresh_strip_visible_with_multiple_rates(application: QApplication) -> None:
-    """Multiple rates show the muted strip with the current value."""
+def test_refresh_dropdown_visible_with_multiple_rates(application: QApplication) -> None:
+    """Multiple rates show the dropdown with the current value selected."""
     display = _FakeDisplay(
         (
             DisplayMode("1920x1080", "60.00"),
@@ -224,13 +224,15 @@ def test_refresh_strip_visible_with_multiple_rates(application: QApplication) ->
     )
     overlay = SessionOverlay(DEFAULT_THEME, "en", display=display)
     overlay.open_overlay()
-    assert overlay._refresh_strip.isVisible()
-    assert overlay._refresh_value.text() == "60.00 Hz"
+    assert overlay._refresh_row.isVisible()
+    assert overlay.refresh_rate.currentData() == "60.00"
+    assert overlay.refresh_rate.currentText() == "60.00 Hz"
+    assert overlay.refresh_rate.count() == 2
     overlay.dismiss()
 
 
-def test_refresh_strip_left_right_applies_rate(application: QApplication) -> None:
-    """Left/Right on the focused strip cycles and applies via the gateway."""
+def test_refresh_dropdown_selection_applies_rate(application: QApplication) -> None:
+    """Activate opens the popup; Down then Activate applies the next rate."""
     display = _FakeDisplay(
         (
             DisplayMode("1920x1080", "60.00"),
@@ -240,18 +242,19 @@ def test_refresh_strip_left_right_applies_rate(application: QApplication) -> Non
     )
     overlay = SessionOverlay(DEFAULT_THEME, "en", display=display)
     overlay.open_overlay()
-    overlay._refresh_strip.setFocus(Qt.FocusReason.OtherFocusReason)
-    overlay.handle_input(InputEvent(InputAction.RIGHT, "gamepad"))
-    # rates_for_resolution sorts descending: 60, 50, 24
+    overlay.refresh_rate.setFocus(Qt.FocusReason.OtherFocusReason)
+    overlay.handle_input(InputEvent(InputAction.ACTIVATE, "gamepad"))
+    assert overlay._popup is not None
+    overlay.handle_input(InputEvent(InputAction.DOWN, "gamepad"))
+    overlay.handle_input(InputEvent(InputAction.ACTIVATE, "gamepad"))
     assert display.applied[-1] == "50.00"
-    assert overlay._refresh_value.text() == "50.00 Hz"
-    overlay.handle_input(InputEvent(InputAction.LEFT, "gamepad"))
-    assert display.applied[-1] == "60.00"
+    assert overlay.refresh_rate.currentData() == "50.00"
+    assert overlay._popup is None
     overlay.dismiss()
 
 
-def test_down_from_confirm_focuses_refresh_strip(application: QApplication) -> None:
-    """Down from Cancel/Confirm reaches the refresh strip when it is shown."""
+def test_down_from_confirm_focuses_refresh_dropdown(application: QApplication) -> None:
+    """Down from Cancel/Confirm reaches the refresh dropdown when it is shown."""
     display = _FakeDisplay(
         (DisplayMode("1920x1080", "60.00"), DisplayMode("1920x1080", "50.00")),
     )
@@ -259,7 +262,7 @@ def test_down_from_confirm_focuses_refresh_strip(application: QApplication) -> N
     overlay.open_overlay()
     overlay.confirm_button.setFocus(Qt.FocusReason.OtherFocusReason)
     overlay.handle_input(InputEvent(InputAction.DOWN, "gamepad"))
-    assert overlay.focusWidget() is overlay._refresh_strip
+    assert overlay.focusWidget() is overlay.refresh_rate
     overlay.handle_input(InputEvent(InputAction.UP, "gamepad"))
     assert overlay.focusWidget() is overlay.confirm_button
     overlay.dismiss()

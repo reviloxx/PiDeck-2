@@ -4,6 +4,11 @@ Each `## vMAJOR.MINOR.PATCH` section is published as the GitHub release notes
 for that tag and shown in PiDeck under **Settings > About** when the update is
 available. Write for people using PiDeck on a TV; keep it short.
 
+## v0.6.49
+
+- Changed: The in-app overlay refresh-rate control is a dropdown instead of
+  left/right cycling.
+
 ## v0.6.48
 
 - Changed: Removed automatic per-app refresh-rate switching and the Settings →
