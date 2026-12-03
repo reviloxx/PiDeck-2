@@ -52,8 +52,11 @@ from pideck.infrastructure.kodi_keymap import configure_kodi_keymap
 from pideck.application.ports.audio import AudioError, HdmiAudioMode
 from pideck.infrastructure.session.openbox import apply_release_openbox
 from pideck.infrastructure.session.picom import (
+    POST_MAP_REFRESH_DELAYS_MS,
     apply_release_picom,
+    live_picom_running,
     pause_picom_for_client,
+    post_map_refresh_followup_delay_ms,
     resume_picom_after_client,
 )
 from pideck.infrastructure.user_defaults import UserDefaultsInstaller
@@ -115,6 +118,35 @@ class _PicomSessionResource:
     def resume(self) -> None:
         """Restore release picom after Steam Link exits."""
         resume_picom_after_client()
+
+
+def recover_session_compositor(
+    window: "LauncherWindow",
+    attempt: int = 0,
+    *,
+    schedule: Callable[[int, Callable[[], None]], None] | None = None,
+) -> None:
+    """Bounce picom after the launcher maps so GLX cannot leave a black redirect.
+
+    Used at cold start and after apps that pause picom (Steam Link). Retries when
+    picom exits immediately so slow GLX bring-up still gets a live compositor.
+    """
+    apply_release_picom(force=True)
+    window.schedule_fullscreen_reassert(100)
+    if live_picom_running():
+        return
+    delay = post_map_refresh_followup_delay_ms(attempt)
+    if delay is None:
+        return
+    def follow_up() -> None:
+        recover_session_compositor(window, attempt + 1, schedule=schedule)
+
+    if schedule is not None:
+        schedule(delay, follow_up)
+        return
+    from PySide6.QtCore import QTimer
+
+    QTimer.singleShot(delay, follow_up)
 
 
 class _QtSessionObserver:
@@ -671,7 +703,6 @@ def main(arguments: Sequence[str] | None = None) -> int:
             overlay.hide()
         overlay.deleteLater()
         QApplication.setActiveWindow(None)
-        QApplication.processEvents()
 
     def hide_session_overlay() -> None:
         """Destroy the current overlay when the application session ends."""
@@ -694,6 +725,14 @@ def main(arguments: Sequence[str] | None = None) -> int:
         gamepad_adapter.set_exclusive(False)
         hide_session_overlay()
 
+    def recover_after_client_session() -> None:
+        """Remount hardening after an app exits (Steam Link pauses picom)."""
+        window.schedule_fullscreen_reassert(100)
+        QTimer.singleShot(
+            POST_MAP_REFRESH_DELAYS_MS[0],
+            lambda: recover_session_compositor(window),
+        )
+
     session_observer: SessionObserver = _QtSessionObserver(window)
     # Marshal onto the GUI thread: process-waiter finished/failed and visibility
     # callbacks must not touch Qt overlays or processEvents off-thread.
@@ -703,6 +742,15 @@ def main(arguments: Sequence[str] | None = None) -> int:
     )
     window.session_failed.connect(
         lambda *_: end_application_session(),
+        Qt.ConnectionType.QueuedConnection,
+    )
+    # After show_launcher (LauncherWindow slot) and overlay teardown above.
+    window.session_finished.connect(
+        lambda *_: recover_after_client_session(),
+        Qt.ConnectionType.QueuedConnection,
+    )
+    window.session_failed.connect(
+        lambda *_: recover_after_client_session(),
         Qt.ConnectionType.QueuedConnection,
     )
     window.session_started.connect(
@@ -758,6 +806,26 @@ def main(arguments: Sequence[str] | None = None) -> int:
         if session_overlay_visible() or pideck_dialog_visible():
             return True
         return session_service.snapshot.state is SessionState.IDLE and window.isVisible()
+
+    def remount_idle_launcher_if_needed() -> None:
+        """Recover when the session is idle but the launcher stayed unmapped."""
+        if session_service.snapshot.state is not SessionState.IDLE:
+            return
+        if session_overlay_visible() or pideck_dialog_visible():
+            return
+        if window.isVisible():
+            return
+        window.show_launcher()
+        window.schedule_fullscreen_reassert(100)
+        QTimer.singleShot(
+            POST_MAP_REFRESH_DELAYS_MS[0],
+            lambda: recover_session_compositor(window),
+        )
+
+    idle_launcher_guard = QTimer(application)
+    idle_launcher_guard.setInterval(5000)
+    idle_launcher_guard.timeout.connect(remount_idle_launcher_if_needed)
+    idle_launcher_guard.start()
 
     def dismiss_session_overlay() -> None:
         """Hide and destroy the overlay without stopping the application."""
@@ -1730,32 +1798,11 @@ def main(arguments: Sequence[str] | None = None) -> int:
     window.show_launcher()
     # Openbox may have just restarted for the release rc; re-assert fullscreen.
     window.schedule_fullscreen_reassert(100)
-
-    def refresh_session_picom(attempt: int = 0) -> None:
-        """Replace a cold-start compositor that can composite black on NVIDIA.
-
-        xsession starts picom before bootstrap; when that instance races GLX,
-        matching config alone leaves a black screen with only the X cursor.
-        Bounce after the launcher has mapped, then re-assert fullscreen. Retry
-        over a longer window so OTA reboots that are slow to bring up GLX still
-        get a live compositor.
-        """
-        from pideck.infrastructure.session.picom import (
-            live_picom_running,
-            post_map_refresh_followup_delay_ms,
-        )
-
-        apply_release_picom(force=True)
-        window.schedule_fullscreen_reassert(100)
-        if live_picom_running():
-            return
-        delay = post_map_refresh_followup_delay_ms(attempt)
-        if delay is not None:
-            QTimer.singleShot(delay, lambda: refresh_session_picom(attempt + 1))
-
-    from pideck.infrastructure.session.picom import POST_MAP_REFRESH_DELAYS_MS
-
-    QTimer.singleShot(POST_MAP_REFRESH_DELAYS_MS[0], lambda: refresh_session_picom(0))
+    # Replace a cold-start compositor that can composite black on NVIDIA/Pi.
+    QTimer.singleShot(
+        POST_MAP_REFRESH_DELAYS_MS[0],
+        lambda: recover_session_compositor(window),
+    )
     QTimer.singleShot(0, pideck_update_service.check_async)
     if network_gateway is not None and network_setup_enabled:
         threading.Thread(target=check_initial_network, name="pideck-network-check", daemon=True).start()

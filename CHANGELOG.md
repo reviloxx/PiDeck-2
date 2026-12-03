@@ -4,6 +4,12 @@ Each `## vMAJOR.MINOR.PATCH` section is published as the GitHub release notes
 for that tag and shown in PiDeck under **Settings > About** when the update is
 available. Write for people using PiDeck on a TV; keep it short.
 
+## v0.6.51
+
+- Fixed: After a long Steam Link session the home screen no longer stays black;
+  PiDeck remounts the launcher and refreshes the compositor the same way as on
+  boot, and recovers if the launcher stayed hidden while idle.
+
 ## v0.6.50
 
 - Changed: Session overlay actions use equal-width buttons with the refresh-rate
