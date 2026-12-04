@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QPixmap
-from PySide6.QtWidgets import QApplication, QGraphicsBlurEffect, QGraphicsPixmapItem, QGraphicsScene
+from PySide6.QtWidgets import QGraphicsBlurEffect, QGraphicsPixmapItem, QGraphicsScene
 from PySide6.QtCore import Qt
 
 _LOGGER = logging.getLogger(__name__)
@@ -80,8 +80,6 @@ def capture_screen() -> QPixmap:
     screen = QGuiApplication.primaryScreen()
     if screen is None:
         return QPixmap()
-    # Flush pending X paints so the grab is not a frame behind.
-    QApplication.processEvents()
     return screen.grabWindow(0).copy()
 
 

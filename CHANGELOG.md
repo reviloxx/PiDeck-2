@@ -4,6 +4,13 @@ Each `## vMAJOR.MINOR.PATCH` section is published as the GitHub release notes
 for that tag and shown in PiDeck under **Settings > About** when the update is
 available. Write for people using PiDeck on a TV; keep it short.
 
+## v0.6.52
+
+- Fixed: Leaving Chrome (or any app) can no longer leave a permanent black
+  screen. On the appliance the UI worker is supervised and restarted when the
+  launcher stays hidden with no app windows; Home/Guide also remounts the
+  dashboard when it was left unmapped.
+
 ## v0.6.51
 
 - Fixed: After a long Steam Link session the home screen no longer stays black;

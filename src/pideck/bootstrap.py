@@ -6,6 +6,9 @@ import logging
 import os
 from pathlib import Path
 import shutil
+import signal
+import subprocess
+import sys
 import threading
 import time
 from typing import TYPE_CHECKING, Callable, Sequence
@@ -138,6 +141,7 @@ def recover_session_compositor(
     delay = post_map_refresh_followup_delay_ms(attempt)
     if delay is None:
         return
+
     def follow_up() -> None:
         recover_session_compositor(window, attempt + 1, schedule=schedule)
 
@@ -426,6 +430,74 @@ def build_launcher_window(
     )
 
 
+def _supervise_appliance_ui(argv: list[str]) -> int:
+    """Keep the Qt UI worker alive across wedges without tearing down X.
+
+    ``pideck-xsession`` execs bootstrap as the X client. On appliances we stay
+    that client and spawn a UI worker child. If the worker wedges (launcher
+    unmapped, no app windows), the health watcher SIGTERMs it and we restart —
+    openbox/picom remain under the worker, so they come back with the new UI.
+    """
+    from pideck.infrastructure.session_health import watch_launcher_health
+
+    logger = logging.getLogger("pideck.bootstrap.supervisor")
+    worker_env = os.environ.copy()
+    worker_env["PIDECK_UI_WORKER"] = "1"
+    command = [sys.executable, "-m", "pideck.bootstrap", *argv]
+
+    while True:
+        logger.info("Starting PiDeck UI worker")
+        worker = subprocess.Popen(  # noqa: S603 — fixed interpreter + module
+            command,
+            env=worker_env,
+            stdin=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        stop = threading.Event()
+
+        def request_restart() -> None:
+            logger.error("Launcher appears stuck; restarting UI worker pid=%s", worker.pid)
+            stop.set()
+            try:
+                os.killpg(worker.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                return
+            try:
+                worker.wait(timeout=8)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(worker.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+
+        def watch_after_grace() -> None:
+            # Avoid false positives while the launcher maps on cold start.
+            for _ in range(12):
+                if stop.is_set():
+                    return
+                time.sleep(1.0)
+            watch_launcher_health(
+                should_stop=stop.is_set,
+                on_stuck=request_restart,
+            )
+
+        watcher = threading.Thread(
+            target=watch_after_grace,
+            name="pideck-launcher-health",
+            daemon=True,
+        )
+        watcher.start()
+        returncode = worker.wait()
+        stop.set()
+        watcher.join(timeout=1)
+        # Clean shutdown (power-off path) ends the X session client.
+        if returncode == 0:
+            logger.info("UI worker exited cleanly")
+            return 0
+        logger.warning("UI worker exited status=%s; restarting", returncode)
+        time.sleep(1.0)
+
+
 def main(arguments: Sequence[str] | None = None) -> int:
     """Validate configuration and initialize Milestone 1 dependencies."""
     parser = argparse.ArgumentParser(description="PiDeck foundation bootstrap")
@@ -453,7 +525,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
         action="store_true",
         help="Load and validate configuration without starting the Qt launcher",
     )
-    parsed_arguments = parser.parse_args(arguments)
+    argv = list(arguments) if arguments is not None else sys.argv[1:]
+    parsed_arguments = parser.parse_args(argv)
     dependencies = build_dependencies(
         configuration_path=parsed_arguments.config,
         asset_root=parsed_arguments.asset_root,
@@ -462,6 +535,13 @@ def main(arguments: Sequence[str] | None = None) -> int:
     )
     if parsed_arguments.validate_only:
         return 0
+    # Appliance images keep X alive by supervising the Qt UI worker. Desktop /
+    # pytest runs (no PIDECK_IMAGE) start the UI in-process as before.
+    if (
+        os.environ.get("PIDECK_IMAGE") == "1"
+        and os.environ.get("PIDECK_UI_WORKER") != "1"
+    ):
+        return _supervise_appliance_ui(argv)
 
     from PySide6.QtWidgets import QApplication
     from PySide6.QtCore import QObject, QTimer, Qt, Signal
@@ -918,6 +998,14 @@ def main(arguments: Sequence[str] | None = None) -> int:
             if session_overlay_visible() or session_active():
                 toggle_session_overlay()
                 return
+            if (
+                session_service.snapshot.state is SessionState.IDLE
+                and not window.isVisible()
+                and not pideck_dialog_visible()
+            ):
+                window.show_launcher()
+                recover_after_client_session()
+                return
         if session_overlay_visible() and session_overlay is not None:
             session_overlay.handle_input(event)
             return
@@ -1056,8 +1144,24 @@ def main(arguments: Sequence[str] | None = None) -> int:
 
         pressed = Signal()
 
+    def toggle_session_overlay_or_remount() -> None:
+        """Open the in-app overlay, or remount the launcher if it stayed hidden."""
+        if session_overlay_visible() or session_active():
+            toggle_session_overlay()
+            return
+        if (
+            session_service.snapshot.state is SessionState.IDLE
+            and not window.isVisible()
+            and not pideck_dialog_visible()
+        ):
+            window.show_launcher()
+            recover_after_client_session()
+
     hotkey_bridge = HotkeyBridge()
-    hotkey_bridge.pressed.connect(toggle_session_overlay, Qt.ConnectionType.QueuedConnection)
+    hotkey_bridge.pressed.connect(
+        toggle_session_overlay_or_remount,
+        Qt.ConnectionType.QueuedConnection,
+    )
     hotkey_listener = X11HotkeyListener(hotkey_bridge.pressed.emit)
     hotkey_listener.start()
 

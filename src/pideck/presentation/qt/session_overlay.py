@@ -7,7 +7,6 @@ import logging
 from PySide6.QtCore import QEvent, QObject, QSignalBlocker, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QHideEvent, QKeyEvent, QPixmap, QResizeEvent
 from PySide6.QtWidgets import (
-    QApplication,
     QComboBox,
     QDialog,
     QFrame,
@@ -195,7 +194,6 @@ class SessionOverlay(QDialog):
         """Capture the screen, raise the overlay, and focus cancel by default."""
         if self.isVisible():
             self.hide()
-            QApplication.processEvents()
         fill = QColor(self._theme.colors["background"])
         self._backdrop = compose_backdrop(capture_blurred_screen(), fill)
         self._backdrop_label.setPixmap(self._backdrop)
