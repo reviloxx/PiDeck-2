@@ -52,6 +52,7 @@ from pideck.infrastructure.kodi_acceleration import configure_kodi_acceleration
 from pideck.infrastructure.kodi_audio import configure_kodi_audio
 from pideck.infrastructure.kodi_cec import disable_kodi_cec
 from pideck.infrastructure.kodi_keymap import configure_kodi_keymap
+from pideck.infrastructure.kodi_trailer_audio import configure_kodi_trailer_audio
 from pideck.application.ports.audio import AudioError, HdmiAudioMode
 from pideck.infrastructure.session.openbox import apply_release_openbox
 from pideck.infrastructure.session.picom import (
@@ -1187,6 +1188,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
             configure_kodi_keymap()
             configure_kodi_acceleration()
             configure_kodi_audio(hdmi_mode=hdmi_mode)
+            configure_kodi_trailer_audio()
         if application_definition.identifier == "youtube":
             configure_red_without_input_devices()
         # Grab before the child starts so Flatpak/Red cannot open the pad first.

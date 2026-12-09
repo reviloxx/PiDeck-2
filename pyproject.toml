@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pideck"
-version = "0.6.52"
+version = "0.6.53"
 description = "A TV-first application launcher for Raspberry Pi"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -21,6 +21,7 @@ dev = [
 
 [project.scripts]
 pideck = "pideck.bootstrap:main"
+pideck-hdmi-mode = "pideck.infrastructure.hdmi_mode:main"
 
 [tool.pytest.ini_options]
 addopts = "-ra"

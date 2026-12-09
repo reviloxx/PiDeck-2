@@ -1,0 +1,70 @@
+"""Verify PiDeck installs the Kodi YouTube trailer HDMI stereo service."""
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+from pideck.infrastructure.kodi_trailer_audio import configure_kodi_trailer_audio
+
+SEED = Path(__file__).resolve().parents[1] / "assets/app-defaults/kodi/service.pideck.trailer-audio"
+
+
+def test_installs_addon_and_helper(tmp_path: Path) -> None:
+    """Kodi launch copies the service addon and writes pideck-hdmi-mode."""
+    configure_kodi_trailer_audio(home=tmp_path, seed=SEED)
+
+    addon = tmp_path / ".kodi/addons/service.pideck.trailer-audio"
+    assert (addon / "addon.xml").is_file()
+    assert (addon / "service.py").is_file()
+    assert 'id="service.pideck.trailer-audio"' in (addon / "addon.xml").read_text(encoding="utf-8")
+    assert "TrailerAudioService" in (addon / "service.py").read_text(encoding="utf-8")
+
+    helper = tmp_path / ".local/bin/pideck-hdmi-mode"
+    assert helper.is_file()
+    assert helper.stat().st_mode & 0o111
+    text = helper.read_text(encoding="utf-8")
+    assert "pideck.infrastructure.hdmi_mode" in text
+
+
+def test_overwrites_managed_addon_files(tmp_path: Path) -> None:
+    """OTA refreshes managed trailer-audio files without touching other addons."""
+    addon = tmp_path / ".kodi/addons/service.pideck.trailer-audio"
+    addon.mkdir(parents=True)
+    (addon / "addon.xml").write_text("<addon />\n", encoding="utf-8")
+    other = tmp_path / ".kodi/addons/plugin.video.youtube"
+    other.mkdir(parents=True)
+    (other / "addon.xml").write_text("<addon id='youtube' />\n", encoding="utf-8")
+
+    configure_kodi_trailer_audio(home=tmp_path, seed=SEED)
+
+    assert 'version="1.2.0"' in (addon / "addon.xml").read_text(encoding="utf-8")
+    assert (other / "addon.xml").read_text(encoding="utf-8") == "<addon id='youtube' />\n"
+
+
+def test_enables_addon_in_existing_database(tmp_path: Path) -> None:
+    """When Addons*.db exists, the service is inserted or forced enabled."""
+    database_dir = tmp_path / ".kodi/userdata/Database"
+    database_dir.mkdir(parents=True)
+    db_path = database_dir / "Addons33.db"
+    with sqlite3.connect(db_path) as connection:
+        connection.execute(
+            "CREATE TABLE installed ("
+            "addonID TEXT PRIMARY KEY, enabled INTEGER, installDate TEXT, "
+            "lastUpdated TEXT, lastUsed TEXT, origin TEXT, disabledReason INTEGER)"
+        )
+        connection.execute(
+            "INSERT INTO installed VALUES (?, 0, '2020-01-01 00:00:00', "
+            "'2020-01-01 00:00:00', NULL, '', 0)",
+            ("service.pideck.trailer-audio",),
+        )
+        connection.commit()
+
+    configure_kodi_trailer_audio(home=tmp_path, seed=SEED)
+
+    with sqlite3.connect(db_path) as connection:
+        enabled = connection.execute(
+            "SELECT enabled FROM installed WHERE addonID=?",
+            ("service.pideck.trailer-audio",),
+        ).fetchone()
+    assert enabled == (1,)

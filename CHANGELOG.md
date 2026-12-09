@@ -4,6 +4,12 @@ Each `## vMAJOR.MINOR.PATCH` section is published as the GitHub release notes
 for that tag and shown in PiDeck under **Settings > About** when the update is
 available. Write for people using PiDeck on a TV; keep it short.
 
+## v0.6.53
+
+- Added: Kodi temporarily switches HDMI to stereo while YouTube trailers play,
+  then restores your preferred surround or bitstream mode (with retries so
+  Pulse does not stick on stereo after stop).
+
 ## v0.6.52
 
 - Fixed: Leaving Chrome (or any app) can no longer leave a permanent black

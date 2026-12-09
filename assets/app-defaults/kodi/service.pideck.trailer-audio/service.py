@@ -1,0 +1,240 @@
+# -*- coding: utf-8 -*-
+"""Temporary HDMI stereo for YouTube/trailers via PiDeck audio modes."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import time
+
+import xbmc
+
+HDMI_MODE_BIN = os.path.expanduser("~/.local/bin/pideck-hdmi-mode")
+YOUTUBE_MARKERS = (
+    "plugin.video.youtube",
+    "plugin://plugin.video.youtube",
+)
+
+
+def _log(msg: str, level=xbmc.LOGINFO) -> None:
+    xbmc.log(f"[trailer-audio] {msg}", level)
+
+
+def _env() -> dict:
+    env = os.environ.copy()
+    env.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+    env.setdefault("HOME", os.path.expanduser("~"))
+    env["LC_ALL"] = "C"
+    pythonpath = "/usr/lib/pideck/current/python"
+    if os.path.isdir(pythonpath):
+        existing = env.get("PYTHONPATH", "")
+        env["PYTHONPATH"] = pythonpath if not existing else f"{pythonpath}:{existing}"
+    return env
+
+
+def _set_hdmi_mode(mode: str) -> str:
+    try:
+        out = subprocess.check_output(
+            [HDMI_MODE_BIN, mode],
+            env=_env(),
+            stderr=subprocess.STDOUT,
+            text=True,
+            timeout=20,
+        )
+        sink = (out or "").strip().splitlines()[-1] if out.strip() else ""
+        _log(f"hdmi mode {mode} → sink={sink}")
+        return sink
+    except subprocess.CalledProcessError as exc:
+        out = (exc.output or "").strip()
+        sink = out.splitlines()[-1] if out else ""
+        _log(f"hdmi mode {mode} failed rc={exc.returncode} out={out!r}", xbmc.LOGERROR)
+        return sink
+    except Exception as exc:  # noqa: BLE001
+        _log(f"hdmi mode {mode} failed: {exc}", xbmc.LOGERROR)
+        return ""
+
+
+def _is_youtube_path(path) -> bool:
+    if path is None:
+        return False
+    if not isinstance(path, str):
+        path = str(path)
+    path = path.lower()
+    return any(marker in path for marker in YOUTUBE_MARKERS)
+
+
+def _jsonrpc(method: str, params=None):
+    payload = {"jsonrpc": "2.0", "id": 1, "method": method}
+    if params is not None:
+        payload["params"] = params
+    try:
+        return json.loads(xbmc.executeJSONRPC(json.dumps(payload)))
+    except Exception as exc:  # noqa: BLE001
+        _log(f"JSON-RPC {method} failed: {exc}", xbmc.LOGERROR)
+        return {}
+
+
+def _playing_file() -> str:
+    players = _jsonrpc("Player.GetActivePlayers").get("result") or []
+    for player in players:
+        pid = player.get("playerid")
+        if pid is None:
+            continue
+        item = (
+            (
+                _jsonrpc(
+                    "Player.GetItem",
+                    {"playerid": pid, "properties": ["file"]},
+                ).get("result")
+                or {}
+            ).get("item")
+            or {}
+        )
+        path = item.get("file")
+        if isinstance(path, str) and path:
+            return path
+    label = xbmc.getInfoLabel("Player.Filenameandpath") or xbmc.getInfoLabel("Player.File") or ""
+    return label if isinstance(label, str) else str(label)
+
+
+def _path_from_notify_data(data) -> str:
+    if data is None or isinstance(data, (int, float)):
+        return ""
+    if isinstance(data, str):
+        try:
+            data = json.loads(data)
+        except Exception:  # noqa: BLE001
+            return data if _is_youtube_path(data) else ""
+    if not isinstance(data, dict):
+        return ""
+    item = data.get("item") or {}
+    if not isinstance(item, dict):
+        return ""
+    path = item.get("file")
+    return path if isinstance(path, str) else ""
+
+
+def _is_preferred_sink(sink: str) -> bool:
+    """True when restore landed on surround remap, surround HDMI, or stereo HDMI."""
+    name = (sink or "").lower()
+    if not name or name == "auto_null" or name.endswith(".monitor"):
+        return False
+    if name == "pideck.surround51":
+        return True
+    if "hdmi-surround" in name and "stereo" not in name:
+        return True
+    return "hdmi-stereo" in name and "surround" not in name
+
+
+def _is_stereo_sink(sink: str) -> bool:
+    name = (sink or "").lower()
+    return "hdmi-stereo" in name and "surround" not in name
+
+
+class TrailerAudioService(xbmc.Monitor):
+    def __init__(self):
+        super().__init__()
+        self._trailer_active = False
+        self._pending_checks = 0
+        self._restore_after = 0.0  # monotonic deadline; 0 = none
+
+    def _enter_stereo(self, path: str) -> None:
+        self._restore_after = 0.0
+        if self._trailer_active:
+            return
+        _log(f"YouTube/trailer start ({path}) → stereo")
+        sink = _set_hdmi_mode("stereo")
+        if not _is_stereo_sink(sink):
+            _log(f"stereo switch incomplete ({sink!r}); retrying", xbmc.LOGWARNING)
+            xbmc.sleep(400)
+            sink = _set_hdmi_mode("stereo")
+        self._trailer_active = True
+        self._pending_checks = 0
+
+    def _schedule_restore(self, reason: str, delay_ms: int = 800) -> None:
+        if not self._trailer_active and self._restore_after <= 0:
+            return
+        # Keep trailer_active true until restore succeeds so we don't miss it.
+        self._trailer_active = True
+        self._restore_after = time.monotonic() + (delay_ms / 1000.0)
+        self._pending_checks = 0
+        _log(f"schedule restore after {reason} in {delay_ms}ms")
+
+    def _restore_now(self, reason: str) -> None:
+        _log(f"restore now ({reason}) → preferred mode")
+        for _ in range(10):
+            if not xbmc.Player().isPlaying():
+                break
+            xbmc.sleep(100)
+        xbmc.sleep(300)
+        sink = _set_hdmi_mode("restore")
+        if not _is_preferred_sink(sink):
+            _log(f"restore incomplete ({sink!r}); retrying", xbmc.LOGWARNING)
+            for attempt in range(1, 6):
+                xbmc.sleep(300 * attempt)
+                sink = _set_hdmi_mode("restore")
+                if _is_preferred_sink(sink):
+                    break
+            if not _is_preferred_sink(sink):
+                _log(f"restore FAILED sink={sink!r}", xbmc.LOGERROR)
+                self._restore_after = time.monotonic() + 1.0
+                return
+        self._trailer_active = False
+        self._restore_after = 0.0
+        self._pending_checks = 0
+        _log(f"restore ok → {sink}")
+
+    def _evaluate_playing(self, hint_path: str = "") -> None:
+        path = hint_path if isinstance(hint_path, str) and hint_path else _playing_file()
+        if _is_youtube_path(path):
+            self._enter_stereo(path)
+        elif self._trailer_active and isinstance(path, str) and path and not _is_youtube_path(path):
+            self._schedule_restore("non-youtube")
+
+    def onNotification(self, sender, method, data):  # noqa: N802
+        method = method or ""
+        try:
+            if method.endswith("Player.OnPlay") or method == "Player.OnPlay":
+                self._restore_after = 0.0
+                hint = _path_from_notify_data(data)
+                self._pending_checks = 30
+                self._evaluate_playing(hint)
+            elif method.endswith("Player.OnAVStart") or method == "Player.OnAVStart":
+                self._evaluate_playing(_path_from_notify_data(data))
+            elif (
+                method.endswith("Player.OnStop")
+                or method == "Player.OnStop"
+                or method.endswith("Player.OnQuit")
+                or method == "Player.OnQuit"
+            ):
+                if self._trailer_active:
+                    self._schedule_restore("stop")
+        except Exception as exc:  # noqa: BLE001
+            _log(f"onNotification error: {exc}", xbmc.LOGERROR)
+
+    def run(self) -> None:
+        _log("service started v1.2.0")
+        sink = _set_hdmi_mode("restore")
+        if not _is_preferred_sink(sink):
+            _log(f"startup restore incomplete ({sink!r})", xbmc.LOGWARNING)
+        while not self.abortRequested():
+            try:
+                if self._pending_checks > 0:
+                    self._evaluate_playing()
+                    self._pending_checks -= 1
+                if self._restore_after > 0 and time.monotonic() >= self._restore_after:
+                    self._restore_now("scheduled")
+                elif self._trailer_active and self._restore_after <= 0 and not xbmc.Player().isPlaying():
+                    self._schedule_restore("idle")
+            except Exception as exc:  # noqa: BLE001
+                _log(f"loop error: {exc}", xbmc.LOGERROR)
+            if self.waitForAbort(0.05):
+                break
+        if self._trailer_active:
+            self._restore_now("shutdown")
+        _log("service stopped")
+
+
+if __name__ == "__main__":
+    TrailerAudioService().run()
