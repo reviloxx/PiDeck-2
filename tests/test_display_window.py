@@ -77,6 +77,28 @@ def _wait(application: QApplication, condition) -> None:
     pytest.fail("Display operation did not complete")
 
 
+def test_mode_list_excludes_fractional_rates_except_current(application: QApplication) -> None:
+    """Settings only lists integer rates, plus the active mode when it is fractional."""
+    parent = QWidget()
+    display = Display()
+    display.modes = (
+        DisplayMode("1920x1080", "59.94"),
+        DisplayMode("1920x1080", "60.00"),
+        DisplayMode("1920x1080", "50.00"),
+        DisplayMode("1280x720", "59.94"),
+    )
+    window = DisplayWindow(display, DEFAULT_THEME, "en", parent)
+    window.show()
+    _wait(application, lambda: window.mode.count() > 0)
+    listed = [window.mode.itemData(index) for index in range(window.mode.count())]
+    assert DisplayMode("1920x1080", "59.94") in listed
+    assert DisplayMode("1920x1080", "60.00") in listed
+    assert DisplayMode("1920x1080", "50.00") in listed
+    assert DisplayMode("1280x720", "59.94") not in listed
+    window.close()
+    parent.close()
+
+
 def test_gamepad_display_selection_and_confirmation(application: QApplication) -> None:
     """The gamepad selects a mode and explicitly confirms the temporary change."""
     parent = QWidget()

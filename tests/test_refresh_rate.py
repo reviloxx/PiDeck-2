@@ -7,7 +7,11 @@ from pathlib import Path
 import pytest
 
 from pideck.application.ports.display import DisplayError, DisplayMode, DisplayOutput
-from pideck.application.refresh_rate import rates_for_resolution
+from pideck.application.refresh_rate import (
+    highest_integer_rate,
+    is_integer_rate,
+    rates_for_resolution,
+)
 from pideck.infrastructure.x11_display import DisplayPreferences, X11DisplayGateway
 
 
@@ -21,10 +25,25 @@ _MODES_1080 = (
 
 
 def test_rates_for_resolution_sorted_descending() -> None:
-    """Unique rates at one resolution are returned highest-first."""
-    assert rates_for_resolution(_MODES_1080, "1920x1080") == ("60.00", "59.94", "50.00", "24.00")
+    """Unique integer rates at one resolution are returned highest-first."""
+    assert rates_for_resolution(_MODES_1080, "1920x1080") == ("60.00", "50.00", "24.00")
     assert rates_for_resolution(_MODES_1080, "1280x720") == ("60.00",)
     assert rates_for_resolution(_MODES_1080, "3840x2160") == ()
+
+
+def test_is_integer_rate() -> None:
+    """Whole-number XRandR rates count; NTSC fractions do not."""
+    assert is_integer_rate("60.00")
+    assert is_integer_rate("50")
+    assert not is_integer_rate("59.94")
+    assert not is_integer_rate("23.98")
+    assert not is_integer_rate("bogus")
+
+
+def test_highest_integer_rate() -> None:
+    """Highest integer rate helper returns the top sorted rate or None."""
+    assert highest_integer_rate(_MODES_1080, "1920x1080") == "60.00"
+    assert highest_integer_rate(_MODES_1080, "3840x2160") is None
 
 
 def test_set_refresh_rate_keeps_resolution_and_persists(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

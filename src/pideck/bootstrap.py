@@ -932,8 +932,13 @@ def main(arguments: Sequence[str] | None = None) -> int:
         if not session_active():
             return
         clear_session_overlay()
+        app = session_service.snapshot.application
+        refresh_editable = app is None or app.identifier != "kodi"
         session_overlay = SessionOverlay(
-            overlay_theme, overlay_language, display=display_gateway,
+            overlay_theme,
+            overlay_language,
+            display=display_gateway,
+            refresh_rate_editable=refresh_editable,
         )
         session_overlay.set_connected_inputs(snapshot_connected_inputs())
         session_overlay.return_requested.connect(return_to_pideck_from_overlay)

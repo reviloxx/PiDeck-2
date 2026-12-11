@@ -81,6 +81,41 @@ def test_list_modes_and_confirmed_persistence(display) -> None:
     assert log.read_text().count("--output HDMI-1 --mode 1280x720 --rate 60.00") == 2
 
 
+def test_restore_saved_prefers_highest_integer_rate(display, monkeypatch) -> None:
+    """Cold boot keeps the saved resolution but upgrades to the highest integer rate."""
+    gateway, preferences, log = display
+    monkeypatch.setenv(
+        "XRANDR_QUERY",
+        "Screen 0: minimum 320 x 200, current 1920 x 1080, maximum 8192 x 8192\n"
+        "HDMI-1 connected primary 1920x1080+0+0\n"
+        "   1920x1080     50.00*  60.00  59.94\n"
+        "DP-1 disconnected\n",
+    )
+    preferences.save("HDMI-1", DisplayMode("1920x1080", "50.00"))
+    log.write_text("")
+    gateway.restore_saved()
+    assert "--output HDMI-1 --mode 1920x1080 --rate 60.00" in log.read_text()
+
+
+def test_restore_saved_async_bumps_fractional_rate_without_preferences(
+    display, monkeypatch,
+) -> None:
+    """First boot without display.yaml still leaves fractional preferred rates for 60 Hz."""
+    gateway, preferences, log = display
+    assert not preferences.path.exists()
+    monkeypatch.setenv(
+        "XRANDR_QUERY",
+        "Screen 0: minimum 320 x 200, current 1920 x 1080, maximum 8192 x 8192\n"
+        "HDMI-1 connected primary 1920x1080+0+0\n"
+        "   1920x1080     59.94*+  60.00\n"
+        "DP-1 disconnected\n",
+    )
+    log.write_text("")
+    gateway.restore_saved_async()
+    assert gateway._startup_ready.wait(3)
+    assert "--output HDMI-1 --mode 1920x1080 --rate 60.00" in log.read_text()
+
+
 def test_cancel_and_timeout_restore_the_previous_mode(display) -> None:
     """Cancellation and expiration both roll back without persisting."""
     gateway, preferences, log = display

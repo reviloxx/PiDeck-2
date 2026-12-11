@@ -59,12 +59,14 @@ class SessionOverlay(QDialog):
         parent: QWidget | None = None,
         *,
         display: DisplayGateway | None = None,
+        refresh_rate_editable: bool = True,
     ) -> None:
         """Build the overlay; call ``open_overlay`` to show it above an application."""
         super().__init__(parent)
         self._theme = theme
         self._language = language
         self._display = display
+        self._refresh_rate_editable = refresh_rate_editable
         self._rates: tuple[str, ...] = ()
         self._popup: tuple[QComboBox, int] | None = None
         self._backdrop = QPixmap()
@@ -242,7 +244,12 @@ class SessionOverlay(QDialog):
             return
         focus = self.focusWidget()
         if event.action is InputAction.ACTIVATE:
-            if isinstance(focus, QComboBox) and focus is self.refresh_rate and self.refresh_rate.isVisible():
+            if (
+                isinstance(focus, QComboBox)
+                and focus is self.refresh_rate
+                and self.refresh_rate.isVisible()
+                and self._refresh_rate_editable
+            ):
                 self._popup = (focus, focus.currentIndex())
                 focus.showPopup()
                 return
@@ -250,7 +257,7 @@ class SessionOverlay(QDialog):
                 focus.click()
             return
         if event.action is InputAction.DOWN and isinstance(focus, QPushButton):
-            if self._refresh_row.isVisible():
+            if self._refresh_row.isVisible() and self._refresh_rate_editable:
                 self.refresh_rate.setFocus(Qt.FocusReason.OtherFocusReason)
             return
         if event.action is InputAction.UP and focus is self.refresh_rate:
@@ -266,7 +273,12 @@ class SessionOverlay(QDialog):
         """Enter activates the focused control; Escape stays in the application."""
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
             focus = self.focusWidget()
-            if isinstance(focus, QComboBox) and focus is self.refresh_rate and self.refresh_rate.isVisible():
+            if (
+                isinstance(focus, QComboBox)
+                and focus is self.refresh_rate
+                and self.refresh_rate.isVisible()
+                and self._refresh_rate_editable
+            ):
                 self._popup = (focus, focus.currentIndex())
                 focus.showPopup()
                 event.accept()
@@ -284,7 +296,7 @@ class SessionOverlay(QDialog):
                 event.accept()
                 return
         if event.key() == Qt.Key.Key_Down and isinstance(self.focusWidget(), QPushButton):
-            if self._refresh_row.isVisible():
+            if self._refresh_row.isVisible() and self._refresh_rate_editable:
                 self.refresh_rate.setFocus(Qt.FocusReason.OtherFocusReason)
                 event.accept()
                 return
@@ -306,13 +318,21 @@ class SessionOverlay(QDialog):
                     target = self.confirm_button if event.key() == Qt.Key.Key_Right else self.cancel_button
                     target.setFocus(Qt.FocusReason.OtherFocusReason)
                     return True
-                if event.key() == Qt.Key.Key_Down and self._refresh_row.isVisible():
+                if (
+                    event.key() == Qt.Key.Key_Down
+                    and self._refresh_row.isVisible()
+                    and self._refresh_rate_editable
+                ):
                     self.refresh_rate.setFocus(Qt.FocusReason.OtherFocusReason)
                     return True
                 if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
                     watched.click()
                     return True
-            if watched is self.refresh_rate and self._refresh_row.isVisible():
+            if (
+                watched is self.refresh_rate
+                and self._refresh_row.isVisible()
+                and self._refresh_rate_editable
+            ):
                 if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
                     self._popup = (self.refresh_rate, self.refresh_rate.currentIndex())
                     self.refresh_rate.showPopup()
@@ -388,11 +408,21 @@ class SessionOverlay(QDialog):
                 if rate == output.current.rate:
                     selected = index
             self.refresh_rate.setCurrentIndex(selected)
+        self.refresh_rate.setEnabled(self._refresh_rate_editable)
+        self.refresh_rate.setFocusPolicy(
+            Qt.FocusPolicy.StrongFocus
+            if self._refresh_rate_editable
+            else Qt.FocusPolicy.NoFocus
+        )
         self._refresh_row.show()
 
     def _apply_selected_rate(self, _index: int | None = None) -> None:
         """Apply the dropdown selection at the current resolution."""
-        if self._display is None or not self._refresh_row.isVisible():
+        if (
+            self._display is None
+            or not self._refresh_row.isVisible()
+            or not self._refresh_rate_editable
+        ):
             return
         rate = self.refresh_rate.currentData()
         if not isinstance(rate, str) or not rate:

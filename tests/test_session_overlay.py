@@ -268,6 +268,26 @@ def test_down_from_confirm_focuses_refresh_dropdown(application: QApplication) -
     overlay.dismiss()
 
 
+def test_refresh_dropdown_disabled_when_not_editable(application: QApplication) -> None:
+    """Kodi sessions show the rate control but block focus and apply."""
+    display = _FakeDisplay(
+        (DisplayMode("1920x1080", "60.00"), DisplayMode("1920x1080", "50.00")),
+    )
+    overlay = SessionOverlay(
+        DEFAULT_THEME, "en", display=display, refresh_rate_editable=False,
+    )
+    overlay.open_overlay()
+    assert overlay._refresh_row.isVisible()
+    assert not overlay.refresh_rate.isEnabled()
+    overlay.confirm_button.setFocus(Qt.FocusReason.OtherFocusReason)
+    overlay.handle_input(InputEvent(InputAction.DOWN, "gamepad"))
+    assert overlay.focusWidget() is overlay.confirm_button
+    overlay.refresh_rate.setCurrentIndex(1)
+    overlay._apply_selected_rate()
+    assert display.applied == []
+    overlay.dismiss()
+
+
 def _varied_pixmap(base: QColor | None = None) -> QPixmap:
     """Build a non-flat pixmap that passes the useful-grab check."""
     pixmap = QPixmap(64, 48)

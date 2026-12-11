@@ -19,6 +19,7 @@ from pideck.application.ports.display import (
     DisplayMode,
     DisplayOutput,
 )
+from pideck.application.refresh_rate import highest_integer_rate
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -525,24 +526,50 @@ class X11DisplayGateway:
                 self._active_change = None
 
     def restore_saved(self) -> None:
-        """Restore saved modes, software brightness, and full-range RGB on active X11 outputs."""
+        """Restore saved resolutions at the highest integer rate, brightness, and full-range RGB."""
         preferences = self._preferences.load()
         brightness = self._preferences.load_brightness()
         outputs = {output.name: output for output in self._inspect()}
         unavailable: list[str] = []
         for name, mode in preferences.items():
             output = outputs.get(name)
-            if output is None or mode not in output.modes:
+            if output is None:
                 _LOGGER.warning("Saved display mode is unavailable for output %s", name)
                 unavailable.append(name)
                 continue
-            if output.current != mode:
-                self._apply(name, mode)
+            target = self._boot_mode(output, mode)
+            if target is None:
+                _LOGGER.warning("Saved display mode is unavailable for output %s", name)
+                unavailable.append(name)
+                continue
+            if output.current != target:
+                self._apply(name, target)
         names = tuple(outputs)
         self._apply_brightness(brightness, names)
         self._apply_full_range_rgb(names)
         if unavailable:
             raise DisplayError(f"Saved display modes are unavailable for: {', '.join(unavailable)}")
+
+    def _boot_mode(self, output: DisplayOutput, saved: DisplayMode) -> DisplayMode | None:
+        """Prefer the highest integer rate at the saved resolution for cold boot."""
+        rate = highest_integer_rate(output.modes, saved.resolution)
+        if rate is not None:
+            candidate = DisplayMode(saved.resolution, rate)
+            if candidate in output.modes:
+                return candidate
+        if saved in output.modes:
+            return saved
+        return None
+
+    def _apply_highest_integer_rates(self) -> None:
+        """Bump each active output to the highest integer rate at its current resolution."""
+        for output in self._inspect():
+            rate = highest_integer_rate(output.modes, output.current.resolution)
+            if rate is None:
+                continue
+            target = DisplayMode(output.current.resolution, rate)
+            if target in output.modes and target != output.current:
+                self._apply(output.name, target)
 
     def reassert_active(self, *, force: bool = True) -> None:
         """Re-apply modes on connected outputs and move RandR primary onto one of them.
@@ -605,6 +632,7 @@ class X11DisplayGateway:
                     self.restore_saved()
                 else:
                     self._apply_full_range_rgb()
+                    self._apply_highest_integer_rates()
                 self._restore_error = None
             except DisplayError as error:
                 _LOGGER.warning("Unable to restore display settings: %s", error)

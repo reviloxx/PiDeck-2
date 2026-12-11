@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 
 from pideck.application.ports.display import DisplayChange, DisplayError, DisplayGateway, DisplayMode, DisplayOutput
 from pideck.application.ports.input import InputAction, InputEvent
+from pideck.application.refresh_rate import is_integer_rate
 from pideck.domain.theme import ThemeDefinition
 
 from .localization import tr
@@ -243,7 +244,8 @@ class DisplayWindow(WallpaperDialog):
                 return
             output = self._outputs[index]
             for mode in output.modes:
-                self.mode.addItem(f"{mode.resolution} / {mode.rate} Hz", mode)
+                if is_integer_rate(mode.rate) or mode == output.current:
+                    self.mode.addItem(f"{mode.resolution} / {mode.rate} Hz", mode)
             self.mode.setCurrentIndex(self.mode.findData(output.current))
 
     def _apply(self) -> None:
