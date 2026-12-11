@@ -159,6 +159,31 @@ def test_reconnect_uses_btmgmt_when_fast_connectable_property_missing() -> None:
     assert gateway.connect_calls == 0
 
 
+def test_btmgmt_fast_conn_passes_empty_stdin_and_runs_once(monkeypatch) -> None:
+    """UI worker stdin is /dev/null; btmgmt must not inherit it or it hangs ~5s."""
+    import subprocess
+
+    from pideck.infrastructure import bluez as bluez_module
+
+    calls: list[dict[str, object]] = []
+
+    def fake_run(command, **kwargs):
+        calls.append({"command": list(command), **kwargs})
+        return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(bluez_module.shutil, "which", lambda _name: "/usr/bin/btmgmt")
+    monkeypatch.setattr(bluez_module.subprocess, "run", fake_run)
+
+    gateway = BluezGateway("/org/pideck/agent/test-btmgmt")
+    gateway._enable_fast_connectable_btmgmt("/org/bluez/hci0")
+    gateway._enable_fast_connectable_btmgmt("/org/bluez/hci0")
+
+    assert len(calls) == 1
+    assert calls[0]["command"] == ["/usr/bin/btmgmt", "--index", "0", "fast-conn", "on"]
+    assert calls[0].get("input") == ""
+    assert calls[0].get("timeout") == 5
+
+
 def test_reconnect_tick_skips_while_pairing_ui_active() -> None:
     """Bluetooth settings must not race with background reconnect work."""
     gateway = FakeReconnectBluez()

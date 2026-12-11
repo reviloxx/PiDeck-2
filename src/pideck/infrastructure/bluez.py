@@ -76,6 +76,10 @@ class BluezGateway:
         self._bus = bus or QDBusConnection.systemBus()
         self._agent_path = agent_path
         self._discovery_loop: QEventLoop | None = None
+        # btmgmt under the UI worker (stdin=/dev/null) hangs unless we pass a
+        # closed stdin pipe; only attempt once so a sticky failure cannot freeze
+        # the Qt reconnect timer every 1–2s.
+        self._btmgmt_fast_conn_attempted = False
 
     @property
     def bus(self) -> QDBusConnection:
@@ -299,7 +303,16 @@ class BluezGateway:
             self._enable_fast_connectable_btmgmt(adapter)
 
     def _enable_fast_connectable_btmgmt(self, adapter_path: str) -> None:
-        """Enable interlaced page scan when D-Bus FastConnectable is unavailable."""
+        """Enable interlaced page scan when D-Bus FastConnectable is unavailable.
+
+        The appliance UI worker is spawned with ``stdin=/dev/null``. ``btmgmt``
+        blocks until its 5s timeout when it inherits that, which freezes the Qt
+        event loop on every Bluetooth reconnect tick. Feed an empty stdin pipe
+        instead, and only attempt once per gateway lifetime.
+        """
+        if self._btmgmt_fast_conn_attempted:
+            return
+        self._btmgmt_fast_conn_attempted = True
         match = re.search(r"hci(\d+)\Z", adapter_path)
         index = match.group(1) if match else "0"
         btmgmt = shutil.which("btmgmt")
@@ -313,6 +326,8 @@ class BluezGateway:
                 capture_output=True,
                 text=True,
                 timeout=5,
+                # Not DEVNULL: btmgmt hangs when stdin is /dev/null (UI worker).
+                input="",
             )
         except (OSError, subprocess.SubprocessError) as error:
             _LOGGER.debug("btmgmt fast-conn failed: %s", error)

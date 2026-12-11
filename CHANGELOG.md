@@ -4,6 +4,13 @@ Each `## vMAJOR.MINOR.PATCH` section is published as the GitHub release notes
 for that tag and shown in PiDeck under **Settings > About** when the update is
 available. Write for people using PiDeck on a TV; keep it short.
 
+## v0.6.63
+
+- Fixed: The launcher no longer freezes for seconds after every remote/key
+  press. Bluetooth reconnect was running ``btmgmt`` on the UI thread; under
+  the v0.6.52+ UI worker (stdin ``/dev/null``) that call hung until its 5s
+  timeout on every tick.
+
 ## v0.6.62
 
 - Fixed: HDMI audio no longer sticks on the motherboard S/PDIF output after a
