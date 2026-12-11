@@ -51,8 +51,8 @@ from pideck.infrastructure.audio_preferences import AudioPreferencesStore
 from pideck.infrastructure.kodi_acceleration import configure_kodi_acceleration
 from pideck.infrastructure.kodi_audio import configure_kodi_audio
 from pideck.infrastructure.kodi_cec import disable_kodi_cec
+from pideck.infrastructure.kodi_advancedsettings import configure_kodi_advancedsettings
 from pideck.infrastructure.kodi_keymap import configure_kodi_keymap
-from pideck.infrastructure.kodi_splash import configure_kodi_splash
 from pideck.infrastructure.kodi_trailer_audio import configure_kodi_trailer_audio
 from pideck.application.ports.audio import AudioError, HdmiAudioMode
 from pideck.infrastructure.session.openbox import apply_release_openbox
@@ -1192,7 +1192,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
         if application_definition.identifier == "kodi":
             disable_kodi_cec()
             configure_kodi_keymap()
-            configure_kodi_splash()
+            configure_kodi_advancedsettings()
             configure_kodi_acceleration()
             configure_kodi_audio(hdmi_mode=hdmi_mode)
             configure_kodi_trailer_audio()

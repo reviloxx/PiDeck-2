@@ -4,6 +4,11 @@ Each `## vMAJOR.MINOR.PATCH` section is published as the GitHub release notes
 for that tag and shown in PiDeck under **Settings > About** when the update is
 available. Write for people using PiDeck on a TV; keep it short.
 
+## v0.6.58
+
+- Changed: Kodi opens without a startup splash screen. The custom splash from
+  v0.6.56 is removed.
+
 ## v0.6.57
 
 - Fixed: After reboot the display stays at the highest integer refresh rate
