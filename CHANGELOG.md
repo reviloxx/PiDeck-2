@@ -4,6 +4,12 @@ Each `## vMAJOR.MINOR.PATCH` section is published as the GitHub release notes
 for that tag and shown in PiDeck under **Settings > About** when the update is
 available. Write for people using PiDeck on a TV; keep it short.
 
+## v0.6.66
+
+- Changed: x86 images arm magic-packet Wake-on-LAN on wired Ethernet
+  (``ethtool``, udev, NetworkManager). Host drop-ins also ship in the OTA
+  overlay; ``ethtool`` still needs the package on older images.
+
 ## v0.6.65
 
 - Changed: Picom pauses for every Kodi session (not only Pi DRM), so x86

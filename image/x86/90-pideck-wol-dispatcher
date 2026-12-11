@@ -1,0 +1,9 @@
+#!/bin/sh
+# Re-arm WOL when NetworkManager brings a link up or is about to take it down.
+IFACE=${1:-}
+ACTION=${2:-}
+case "$ACTION" in
+    up|pre-down)
+        /usr/lib/pideck/pideck-wol "$IFACE"
+        ;;
+esac

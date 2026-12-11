@@ -1,0 +1,17 @@
+#!/bin/sh
+# Arm magic-packet Wake-on-LAN for a wired interface (udev / NM dispatcher).
+set -eu
+
+IFACE=${1:-}
+[ -n "$IFACE" ] || exit 0
+[ -d "/sys/class/net/$IFACE" ] || exit 0
+[ ! -e "/sys/class/net/$IFACE/wireless" ] || exit 0
+[ "$(cat "/sys/class/net/$IFACE/type")" = "1" ] || exit 0
+
+device=$(readlink -f "/sys/class/net/$IFACE/device" 2>/dev/null || true)
+if [ -n "$device" ] && [ -w "$device/power/wakeup" ]; then
+    echo enabled > "$device/power/wakeup" || true
+fi
+
+command -v ethtool >/dev/null 2>&1 || exit 0
+ethtool -s "$IFACE" wol g >/dev/null 2>&1 || true

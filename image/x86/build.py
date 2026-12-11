@@ -210,6 +210,14 @@ def _write_inputs(root: Path, tag: str | None) -> None:
     _install(PI_FILES / "51-pideck-timezone.rules", root / "etc/polkit-1/rules.d/51-pideck-timezone.rules")
     _install(INPUTS / "52-pideck-login1.rules", root / "etc/polkit-1/rules.d/52-pideck-login1.rules")
     _install(PI_FILES / "53-pideck-ssh.rules", root / "etc/polkit-1/rules.d/53-pideck-ssh.rules")
+    _install(INPUTS / "pideck-wol", lib / "pideck-wol", 0o755)
+    _install(INPUTS / "80-pideck-wol.rules", root / "etc/udev/rules.d/80-pideck-wol.rules")
+    _install(INPUTS / "90-pideck-wol.conf", root / "etc/NetworkManager/conf.d/90-pideck-wol.conf")
+    _install(
+        INPUTS / "90-pideck-wol-dispatcher",
+        root / "etc/NetworkManager/dispatcher.d/90-pideck-wol",
+        0o755,
+    )
     _install(PI_FILES / "smb.conf", root / "etc/samba/smb.conf")
     samba_shares = root / "var/lib/pideck/samba"
     samba_shares.mkdir(parents=True, exist_ok=True)

@@ -311,6 +311,16 @@ def test_x86_runtime_inputs_match_shared_appliance(tmp_path: Path) -> None:
     assert "After=pideck-activate.service pideck-nvidia-load.service" in override
     assert "After=pideck-updater.service" not in override
     assert "PIDECK_NETWORK=1" in (tmp_path / "etc/profile.d/00-pideck-network.sh").read_text()
+    assert "ethtool" in packages
+    assert (tmp_path / "usr/lib/pideck/pideck-wol").stat().st_mode & 0o111
+    assert "ethtool -s" in (tmp_path / "usr/lib/pideck/pideck-wol").read_text()
+    assert "pideck-wol" in (tmp_path / "etc/udev/rules.d/80-pideck-wol.rules").read_text()
+    assert "ethernet.wake-on-lan=magic" in (
+        tmp_path / "etc/NetworkManager/conf.d/90-pideck-wol.conf"
+    ).read_text()
+    dispatcher = tmp_path / "etc/NetworkManager/dispatcher.d/90-pideck-wol"
+    assert dispatcher.stat().st_mode & 0o111
+    assert "pre-down" in dispatcher.read_text()
     policy = (tmp_path / "etc/polkit-1/rules.d/49-pideck-network.rules").read_text()
     assert 'subject.user === "pideck"' in policy
     assert "subject.local && subject.active" in policy

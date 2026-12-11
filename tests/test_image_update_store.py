@@ -49,10 +49,22 @@ def release_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ImageUpdat
         "#1000 ALL=(root) NOPASSWD: /usr/lib/pideck/pideck-vt-run\n",
         encoding="utf-8",
     )
-    for name in ("pideck-vt-run", "pideck-kodi-drm"):
+    for name in ("pideck-vt-run", "pideck-kodi-drm", "pideck-wol"):
         helper = project / "assets/host/usr/lib/pideck" / name
         helper.write_text("#!/bin/sh\n", encoding="utf-8")
         helper.chmod(0o755)
+    (project / "assets/host/etc/udev/rules.d/80-pideck-wol.rules").write_text(
+        'ACTION=="add", SUBSYSTEM=="net", RUN+="/usr/lib/pideck/pideck-wol %k"\n',
+        encoding="utf-8",
+    )
+    (project / "assets/host/etc/NetworkManager/conf.d").mkdir(parents=True)
+    (
+        project / "assets/host/etc/NetworkManager/conf.d/90-pideck-wol.conf"
+    ).write_text("[connection]\nethernet.wake-on-lan=magic\n", encoding="utf-8")
+    (project / "assets/host/etc/NetworkManager/dispatcher.d").mkdir(parents=True)
+    dispatcher = project / "assets/host/etc/NetworkManager/dispatcher.d/90-pideck-wol"
+    dispatcher.write_text("#!/bin/sh\n/usr/lib/pideck/pideck-wol \"$1\"\n", encoding="utf-8")
+    dispatcher.chmod(0o755)
     release = tmp_path / "release"
     create_bundle(project, release, "v1.1.0")
     monkeypatch.setattr(image_update_store, "_download", lambda version, name, target: shutil.copyfile(release / name, target))
@@ -86,6 +98,14 @@ def test_staging_activation_and_readiness(
     assert led_helper.stat().st_mode & 0o111
     assert (tmp_path / "host/usr/lib/pideck/pideck-kodi-drm").is_file()
     assert (tmp_path / "host/usr/lib/pideck/pideck-vt-run").is_file()
+    assert (tmp_path / "host/usr/lib/pideck/pideck-wol").is_file()
+    assert (tmp_path / "host/etc/udev/rules.d/80-pideck-wol.rules").is_file()
+    assert (
+        tmp_path / "host/etc/NetworkManager/conf.d/90-pideck-wol.conf"
+    ).is_file()
+    wol_dispatcher = tmp_path / "host/etc/NetworkManager/dispatcher.d/90-pideck-wol"
+    assert wol_dispatcher.is_file()
+    assert wol_dispatcher.stat().st_mode & 0o111
     sudoers = tmp_path / "host/etc/sudoers.d/pideck-vt-run"
     assert sudoers.is_file()
     assert sudoers.stat().st_mode & 0o777 == 0o440

@@ -430,6 +430,30 @@ are not provided by this interface. A Wi-Fi network key,
 Steam pairing, Sunshine / Moonlight host credentials and website logins are not system
 passwords and may still be required.
 
+New images arm magic-packet Wake-on-LAN on wired Ethernet (`ethtool`, a udev
+rule, a NetworkManager dispatcher, and `ethernet.wake-on-lan=magic` for new
+profiles). Firmware must still allow PME/WOL (on Gigabyte boards keep **ErP**
+disabled). Leave wall power connected after **Turn off**; a dark NIC link LED
+in S5 means the board is not keeping standby power. Application OTA does not
+install the `ethtool` package; host drop-ins can arrive via OTA host overlay.
+On an existing image without the helpers, install once over
+[root SSH](remote-support.md#root-ssh-initramfs--systemd--image-files):
+
+```bash
+# From a checkout on the maintainer machine, then on the TV as root:
+install -m 755 image/x86/pideck-wol /usr/lib/pideck/pideck-wol
+install -m 644 image/x86/80-pideck-wol.rules /etc/udev/rules.d/80-pideck-wol.rules
+install -m 644 image/x86/90-pideck-wol.conf /etc/NetworkManager/conf.d/90-pideck-wol.conf
+install -m 755 image/x86/90-pideck-wol-dispatcher \
+  /etc/NetworkManager/dispatcher.d/90-pideck-wol
+apt-get update && apt-get install -y --no-install-recommends ethtool
+udevadm control --reload-rules
+IFACE=$(basename /sys/class/net/e*)
+CONN=$(nmcli -t -f UUID,DEVICE connection show --active | awk -F: -v i="$IFACE" '$2==i{print $1; exit}')
+nmcli connection modify "$CONN" 802-3-ethernet.wake-on-lan magic
+/usr/lib/pideck/pideck-wol "$IFACE"
+```
+
 Common non-free firmware is included for hardware compatibility, but no
 particular graphics, Wi-Fi, audio or controller chipset is guaranteed.
 Settings includes X11 display modes with timed rollback, PulseAudio-compatible

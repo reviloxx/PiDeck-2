@@ -49,6 +49,7 @@ libglib2.0-bin
 pulseaudio
 pulseaudio-utils
 network-manager
+ethtool
 bluez
 wpasupplicant
 wireless-regdb

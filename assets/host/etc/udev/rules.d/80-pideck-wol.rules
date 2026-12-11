@@ -1,0 +1,3 @@
+# Arm magic-packet WOL when a wired PCI/USB Ethernet NIC appears.
+ACTION=="add", SUBSYSTEM=="net", KERNEL=="en*", RUN+="/usr/lib/pideck/pideck-wol %k"
+ACTION=="add", SUBSYSTEM=="net", KERNEL=="eth*", RUN+="/usr/lib/pideck/pideck-wol %k"
