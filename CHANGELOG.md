@@ -4,6 +4,11 @@ Each `## vMAJOR.MINOR.PATCH` section is published as the GitHub release notes
 for that tag and shown in PiDeck under **Settings > About** when the update is
 available. Write for people using PiDeck on a TV; keep it short.
 
+## v0.6.56
+
+- Changed: Kodi uses the v22-style neon splash (no version badge) instead of
+  the stock Omega startup image.
+
 ## v0.6.55
 
 - Changed: Refresh-rate pickers only offer whole-number rates (no 59.94 /
