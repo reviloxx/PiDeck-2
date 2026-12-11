@@ -544,6 +544,10 @@ class X11DisplayGateway:
                 continue
             if output.current != target:
                 self._apply(name, target)
+            # Persist the boot rate so later reassert_active cannot reinstate a
+            # lower mid-session choice (e.g. 50 Hz) from display.yaml.
+            if target != mode:
+                self._preferences.save(name, target)
         names = tuple(outputs)
         self._apply_brightness(brightness, names)
         self._apply_full_range_rgb(names)
@@ -568,8 +572,10 @@ class X11DisplayGateway:
             if rate is None:
                 continue
             target = DisplayMode(output.current.resolution, rate)
-            if target in output.modes and target != output.current:
-                self._apply(output.name, target)
+            if target not in output.modes or target == output.current:
+                continue
+            self._apply(output.name, target)
+            self._preferences.save(output.name, target)
 
     def reassert_active(self, *, force: bool = True) -> None:
         """Re-apply modes on connected outputs and move RandR primary onto one of them.

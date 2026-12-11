@@ -4,6 +4,12 @@ Each `## vMAJOR.MINOR.PATCH` section is published as the GitHub release notes
 for that tag and shown in PiDeck under **Settings > About** when the update is
 available. Write for people using PiDeck on a TV; keep it short.
 
+## v0.6.57
+
+- Fixed: After reboot the display stays at the highest integer refresh rate
+  (for example 60 Hz) instead of falling back to a lower rate saved mid-session.
+- Fixed: The Kodi session overlay refresh dropdown looks muted when disabled.
+
 ## v0.6.56
 
 - Changed: Kodi uses the v22-style neon splash (no version badge) instead of

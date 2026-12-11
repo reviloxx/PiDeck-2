@@ -409,6 +409,7 @@ class SessionOverlay(QDialog):
                     selected = index
             self.refresh_rate.setCurrentIndex(selected)
         self.refresh_rate.setEnabled(self._refresh_rate_editable)
+        self._refresh_label.setEnabled(self._refresh_rate_editable)
         self.refresh_rate.setFocusPolicy(
             Qt.FocusPolicy.StrongFocus
             if self._refresh_rate_editable

@@ -237,6 +237,9 @@ def apply_theme(
         QLabel#settings_sidebar_hint, QLabel#settings_description, QLabel#settings_hint {
             color: %(muted_text)s;
         }
+        QLabel#settings_description:disabled {
+            color: %(border)s;
+        }
         QPushButton#settings_nav {
             background-color: transparent;
             border: 1px solid transparent;
@@ -320,12 +323,20 @@ def apply_theme(
         QComboBox#settings_control:focus {
             border: 2px solid %(focus)s;
         }
+        QComboBox#settings_control:disabled {
+            background-color: %(content_surface)s;
+            border: 1px solid %(border)s;
+            color: %(muted_text)s;
+        }
         QComboBox#settings_control::drop-down {
             subcontrol-origin: padding;
             subcontrol-position: top right;
             width: 30px;
             border: none;
             background: transparent;
+        }
+        QComboBox#settings_control:disabled::drop-down {
+            width: 0;
         }
         QComboBox#settings_control QAbstractItemView {
             background-color: %(surface)s;

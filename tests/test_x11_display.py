@@ -95,6 +95,26 @@ def test_restore_saved_prefers_highest_integer_rate(display, monkeypatch) -> Non
     log.write_text("")
     gateway.restore_saved()
     assert "--output HDMI-1 --mode 1920x1080 --rate 60.00" in log.read_text()
+    assert preferences.load() == {"HDMI-1": DisplayMode("1920x1080", "60.00")}
+
+
+def test_reassert_after_boot_restore_keeps_highest_rate(display, monkeypatch) -> None:
+    """Persisted boot upgrade must survive a later forced reassert."""
+    gateway, preferences, log = display
+    monkeypatch.setenv(
+        "XRANDR_QUERY",
+        "Screen 0: minimum 320 x 200, current 1920 x 1080, maximum 8192 x 8192\n"
+        "HDMI-1 connected primary 1920x1080+0+0\n"
+        "   1920x1080     50.00*  60.00  59.94\n"
+        "DP-1 disconnected\n",
+    )
+    preferences.save("HDMI-1", DisplayMode("1920x1080", "50.00"))
+    gateway.restore_saved()
+    log.write_text("")
+    gateway.reassert_active(force=True)
+    text = log.read_text()
+    assert "--mode 1920x1080 --rate 60.00" in text
+    assert "--rate 50.00" not in text
 
 
 def test_restore_saved_async_bumps_fractional_rate_without_preferences(

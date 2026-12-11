@@ -279,6 +279,7 @@ def test_refresh_dropdown_disabled_when_not_editable(application: QApplication) 
     overlay.open_overlay()
     assert overlay._refresh_row.isVisible()
     assert not overlay.refresh_rate.isEnabled()
+    assert not overlay._refresh_label.isEnabled()
     overlay.confirm_button.setFocus(Qt.FocusReason.OtherFocusReason)
     overlay.handle_input(InputEvent(InputAction.DOWN, "gamepad"))
     assert overlay.focusWidget() is overlay.confirm_button
