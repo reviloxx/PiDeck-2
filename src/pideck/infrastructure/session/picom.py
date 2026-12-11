@@ -91,7 +91,14 @@ def apply_release_picom(
         _LOGGER.warning("Retrying picom start after reap")
         _reap_child_zombies()
         time.sleep(0.1)
-        _start_picom(binary, conf, restarted=True)
+        if _start_picom(binary, conf, restarted=True):
+            return
+        # After a DRM/GBM VT session, Pi EGL often cannot rebind DRI3 until X
+        # restarts. Fall back to xrender so the home screen is composited again.
+        if conf.name == "picom-pi.conf":
+            fallback = conf.with_name("picom-vm.conf")
+            if fallback.is_file() and _start_picom(binary, fallback, restarted=True):
+                _LOGGER.warning("Started picom with xrender fallback at %s", fallback)
 
 
 def live_picom_running() -> bool:

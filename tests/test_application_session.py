@@ -144,13 +144,22 @@ def test_session_starts_and_returns_to_idle() -> None:
     service.close()
 
 
-def test_kodi_launch_clears_browser_vaapi_environment() -> None:
+def test_kodi_launch_clears_browser_vaapi_environment(monkeypatch) -> None:
     """Kodi must not inherit NVIDIA VA-API browser variables from the session."""
+    monkeypatch.setattr(
+        "pideck.infrastructure.kodi_drm.kodi_drm_wrapper_available",
+        lambda **_kwargs: False,
+    )
+    monkeypatch.setattr(
+        "pideck.infrastructure.kodi_drm.running_on_raspberry_pi",
+        lambda: False,
+    )
     service = ApplicationSessionService(FakeSupervisor(), RecordingObserver())
     command = service._command_for(
         ApplicationDefinition(identifier="kodi", name="Kodi", executable="kodi"),
         None,
     )
+    assert command.executable == "kodi"
     assert command.environment == {
         "LIBVA_DRIVER_NAME": "",
         "NVD_BACKEND": "",
@@ -160,6 +169,29 @@ def test_kodi_launch_clears_browser_vaapi_environment() -> None:
         None,
     )
     assert other.environment is None
+
+
+def test_kodi_launch_uses_drm_wrapper_on_pi(monkeypatch, tmp_path) -> None:
+    """On Pi with the host helper installed, Kodi launches via pideck-kodi-drm."""
+    wrapper = tmp_path / "pideck-kodi-drm"
+    wrapper.write_text("#!/bin/sh\n", encoding="utf-8")
+    monkeypatch.setattr(
+        "pideck.infrastructure.kodi_drm._WRAPPER",
+        wrapper,
+    )
+    monkeypatch.setattr(
+        "pideck.infrastructure.kodi_drm.running_on_raspberry_pi",
+        lambda: True,
+    )
+    service = ApplicationSessionService(FakeSupervisor(), RecordingObserver())
+    command = service._command_for(
+        ApplicationDefinition(identifier="kodi", name="Kodi", executable="kodi"),
+        None,
+    )
+    assert command.executable == str(wrapper)
+    assert command.arguments == ()
+    assert command.environment["DISPLAY"] == ""
+    assert command.environment["WAYLAND_DISPLAY"] == ""
 
 
 def test_session_waits_for_application_visibility() -> None:

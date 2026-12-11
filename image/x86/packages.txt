@@ -55,6 +55,7 @@ wireless-regdb
 polkitd
 udisks2
 samba
+wsdd2
 x11-xkb-utils
 ca-certificates
 openssl

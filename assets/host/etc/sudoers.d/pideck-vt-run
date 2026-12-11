@@ -1,0 +1,3 @@
+# Appliance session (Imager UID 1000) may VT-switch for DRM Kodi.
+Defaults!/usr/lib/pideck/pideck-vt-run !requiretty
+#1000 ALL=(root) NOPASSWD: /usr/lib/pideck/pideck-vt-run

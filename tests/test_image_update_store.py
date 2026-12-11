@@ -44,6 +44,15 @@ def release_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ImageUpdat
     led = project / "assets/host/usr/lib/pideck/pideck-switch-pro-led"
     led.write_text("#!/usr/bin/env python3\n", encoding="utf-8")
     led.chmod(0o755)
+    (project / "assets/host/etc/sudoers.d").mkdir(parents=True)
+    (project / "assets/host/etc/sudoers.d/pideck-vt-run").write_text(
+        "#1000 ALL=(root) NOPASSWD: /usr/lib/pideck/pideck-vt-run\n",
+        encoding="utf-8",
+    )
+    for name in ("pideck-vt-run", "pideck-kodi-drm"):
+        helper = project / "assets/host/usr/lib/pideck" / name
+        helper.write_text("#!/bin/sh\n", encoding="utf-8")
+        helper.chmod(0o755)
     release = tmp_path / "release"
     create_bundle(project, release, "v1.1.0")
     monkeypatch.setattr(image_update_store, "_download", lambda version, name, target: shutil.copyfile(release / name, target))
@@ -75,6 +84,11 @@ def test_staging_activation_and_readiness(
     led_helper = tmp_path / "host/usr/lib/pideck/pideck-switch-pro-led"
     assert led_helper.is_file()
     assert led_helper.stat().st_mode & 0o111
+    assert (tmp_path / "host/usr/lib/pideck/pideck-kodi-drm").is_file()
+    assert (tmp_path / "host/usr/lib/pideck/pideck-vt-run").is_file()
+    sudoers = tmp_path / "host/etc/sudoers.d/pideck-vt-run"
+    assert sudoers.is_file()
+    assert sudoers.stat().st_mode & 0o777 == 0o440
     release_store.mark_ready("1.1.0")
     assert release_store.status() == {"phase": "idle", "current_version": "1.1.0"}
     release_store.activate_at_startup()
@@ -235,7 +249,13 @@ raise SystemExit(bootstrap.main([
     '--config', CONFIG, '--asset-root', ASSET_ROOT,
 ]))
 """
-    config = project / "image/stage-pideck/00-pideck/files/pideck.yaml"
+    # Copy the seed config: bootstrap migrates installed apps into it and must
+    # not rewrite the image template under image/stage-pideck/.
+    config = tmp_path / "pideck.yaml"
+    shutil.copyfile(
+        project / "image/stage-pideck/00-pideck/files/pideck.yaml",
+        config,
+    )
     script = f"CONFIG = {str(config)!r}\nASSET_ROOT = {str(root / 'current/config')!r}\n" + script
     result = subprocess.run(
         [sys.executable, "-c", script],

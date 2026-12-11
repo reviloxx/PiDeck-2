@@ -117,6 +117,9 @@ InputHandoffPolicy = Callable[[ApplicationDefinition], bool]
 CompositorPausePolicy = Callable[[ApplicationDefinition], bool]
 """Return whether an application needs the session compositor paused."""
 
+VisibilitySkipPolicy = Callable[[ApplicationDefinition], bool]
+"""Return whether an application has no X11 window to wait for."""
+
 
 class ApplicationSessionService:
     """Coordinate launch requests, process supervision, and launcher return."""
@@ -130,6 +133,7 @@ class ApplicationSessionService:
         releases_input: InputHandoffPolicy | None = None,
         compositor_resource: SessionCompositorResource | None = None,
         pauses_compositor: CompositorPausePolicy | None = None,
+        skips_visibility: VisibilitySkipPolicy | None = None,
     ) -> None:
         """Create a session service with injected process and presentation ports.
 
@@ -137,6 +141,8 @@ class ApplicationSessionService:
         resource is handed over; by default every application receives it.
         ``pauses_compositor`` decides whether picom (or similar) is stopped for
         the launch; by default nothing is paused.
+        ``skips_visibility`` marks apps that never expose an X11 window (for
+        example Pi DRM Kodi) as visible immediately after start.
         """
         self._supervisor = supervisor
         self._observer = observer
@@ -147,6 +153,7 @@ class ApplicationSessionService:
         self._compositor_resource = compositor_resource
         self._pauses_compositor = pauses_compositor or (lambda _: False)
         self._compositor_paused = False
+        self._skips_visibility = skips_visibility or (lambda _: False)
         self._closed = False
         self._lifecycle_lock = threading.RLock()
         self._snapshot = SessionSnapshot(state=SessionState.IDLE)
@@ -278,7 +285,7 @@ class ApplicationSessionService:
             return LaunchResult(LaunchStatus.FAILED, application, message=message)
         self._observer.started(application, profile)
         start_ready.set()
-        if self._visibility_detector is None:
+        if self._visibility_detector is None or self._skips_visibility(application):
             self._mark_visible(handle)
         else:
             self._visibility_detector.wait_until_visible(
@@ -354,16 +361,19 @@ class ApplicationSessionService:
             profile.arguments if profile else ()
         )
         environment = dict(profile.environment) if profile else {}
-        if application.identifier == "kodi":
-            # Browser session exports NVIDIA VA-API vars; Kodi must use VDPAU instead.
-            environment["LIBVA_DRIVER_NAME"] = ""
-            environment["NVD_BACKEND"] = ""
-        return ProcessCommand(
+        command = ProcessCommand(
             executable=executable,
             arguments=arguments,
             environment=environment or None,
             working_directory=profile.working_directory if profile else None,
         )
+        if application.identifier == "kodi":
+            # Browser session exports NVIDIA VA-API vars; Kodi must use VDPAU instead.
+            # On Raspberry Pi, rewrite to the DRM/GBM VT wrapper when present.
+            from pideck.infrastructure.kodi_drm import apply_kodi_launch_command
+
+            return apply_kodi_launch_command(command)
+        return command
 
     def _on_process_exit(self, event: ProcessExit) -> None:
         """Handle an exit event while rejecting stale sessions."""

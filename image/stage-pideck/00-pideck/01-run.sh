@@ -45,7 +45,11 @@ install -m 644 files/pideck-cec-attach@.service \
 install -m 644 files/window-modes.yaml "${ROOTFS_DIR}/usr/share/pideck/config/window-modes.yaml"
 install -m 644 files/openbox/rc.xml "${ROOTFS_DIR}/usr/share/pideck/openbox/rc.xml"
 install -m 755 files/pideck-getty files/pideck-session files/pideck-xsession \
+    files/pideck-vt-run files/pideck-kodi-drm \
     "${ROOTFS_DIR}/usr/lib/pideck/"
+install -d "${ROOTFS_DIR}/etc/sudoers.d"
+install -m 440 files/pideck-vt-run.sudoers \
+    "${ROOTFS_DIR}/etc/sudoers.d/pideck-vt-run"
 # VM-safe fallback for recovery shells and images without a current release tree.
 install -m 644 files/project/src/pideck/infrastructure/session/picom-vm.conf \
     "${ROOTFS_DIR}/usr/lib/pideck/picom.conf"
@@ -99,6 +103,7 @@ systemctl enable NetworkManager
 systemctl enable bluetooth.service
 systemctl enable smbd.service
 systemctl enable nmbd.service
+systemctl enable wsdd2.service
 systemctl enable pideck-updater.service
 # Quiet boot: do not stall getty on "network online" or a Plymouth splash.
 systemctl mask NetworkManager-wait-online.service

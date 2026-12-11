@@ -1,0 +1,80 @@
+#!/bin/bash
+# Run a DRM/GBM command on a free VT, then restore the caller's VT.
+# Invoked as root via sudo from pideck-kodi-drm (UID 1000 NOPASSWD).
+set -euo pipefail
+
+if [[ "$(id -u)" -ne 0 ]]; then
+  echo "pideck-vt-run must run as root" >&2
+  exit 1
+fi
+if [[ "${1:-}" != "--" ]]; then
+  echo "usage: pideck-vt-run -- command [args...]" >&2
+  exit 2
+fi
+shift
+if [[ "$#" -lt 1 ]]; then
+  echo "pideck-vt-run: missing command" >&2
+  exit 2
+fi
+
+# Allowlist: only the Kodi launcher binary (resolve symlinks).
+command_path=$(readlink -f -- "$1" 2>/dev/null || printf '%s' "$1")
+base=$(basename -- "$command_path")
+if [[ "$base" != "kodi" && "$base" != "kodi.bin" ]]; then
+  echo "pideck-vt-run: refusing command $1" >&2
+  exit 3
+fi
+
+user_entry=$(getent passwd 1000) || {
+  echo "pideck-vt-run: UID 1000 not found" >&2
+  exit 4
+}
+IFS=: read -r user_name _ _ _ _ user_home _ <<<"$user_entry"
+runtime_dir="${XDG_RUNTIME_DIR:-/run/user/1000}"
+
+orig_vt=$(fgconsole 2>/dev/null || true)
+if [[ -z "${orig_vt}" && -r /sys/class/tty/tty0/active ]]; then
+  orig_vt=$(tr -d 'tty\n' </sys/class/tty/tty0/active || true)
+fi
+if [[ -z "${orig_vt}" ]]; then
+  orig_vt=1
+fi
+
+child_pid=""
+
+stop_child() {
+  if [[ -n "${child_pid}" ]] && kill -0 "${child_pid}" 2>/dev/null; then
+    kill -TERM "${child_pid}" 2>/dev/null || true
+    for _ in 1 2 3 4 5 6; do
+      kill -0 "${child_pid}" 2>/dev/null || return 0
+      sleep 0.5
+    done
+    kill -KILL "${child_pid}" 2>/dev/null || true
+  fi
+  # openvt may place kodi outside our wait tree; clear by user+name.
+  pkill -TERM -u "${user_name}" -x kodi.bin 2>/dev/null || true
+  pkill -TERM -u "${user_name}" -x kodi 2>/dev/null || true
+}
+
+restore_vt() {
+  stop_child
+  chvt "${orig_vt}" 2>/dev/null || true
+}
+
+trap restore_vt EXIT
+trap 'exit 143' INT TERM HUP
+
+# -s switches to the new VT; -w waits for the command; leave X on vt1 alive.
+# Keep the user session bus / Pulse sockets so audio still works off the X VT.
+openvt -s -w -- runuser -u "${user_name}" -- env -i \
+  HOME="${user_home}" \
+  USER="${user_name}" \
+  LOGNAME="${user_name}" \
+  PATH="/usr/local/bin:/usr/bin:/bin" \
+  XDG_RUNTIME_DIR="${runtime_dir}" \
+  DBUS_SESSION_BUS_ADDRESS="unix:path=${runtime_dir}/bus" \
+  "$@" &
+child_pid=$!
+wait "${child_pid}"
+status=$?
+exit "${status}"

@@ -170,8 +170,11 @@ class ImageUpdateStore:
             return
         allowed = {
             Path("etc/modprobe.d/pideck-blacklist-hid-nintendo.conf"): 0o644,
+            Path("etc/sudoers.d/pideck-vt-run"): 0o440,
             Path("etc/udev/rules.d/99-pideck-switch-pro-hidraw.rules"): 0o644,
+            Path("usr/lib/pideck/pideck-kodi-drm"): 0o755,
             Path("usr/lib/pideck/pideck-switch-pro-led"): 0o755,
+            Path("usr/lib/pideck/pideck-vt-run"): 0o755,
         }
         for relative, mode in sorted(allowed.items()):
             source = host_root / relative

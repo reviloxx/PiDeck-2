@@ -33,6 +33,21 @@ before launch (`enabled=0`, `activate_source=0`, and a nonexistent `port`) so
 only PiDeck opens `/dev/cec0`. Re-enabling CEC inside Kodi will conflict while
 PiDeck holds the adapter.
 
+### Kodi DRM / GBM sessions
+
+4K HEVC (including Dolby Vision bitstreams) needs DRM PRIME on the Pi 5. That
+path does not work under the X11/Openbox seat, so PiDeck launches Kodi through
+`/usr/lib/pideck/pideck-kodi-drm`: a `sudo`-allowed helper
+(`/usr/lib/pideck/pideck-vt-run`) runs `kodi --standalone` on a free VT with
+`DISPLAY` unset, then switches back when Kodi exits. X on vt1 stays alive;
+picom is paused for the session. CEC stays with PiDeck and is forwarded via
+`/dev/uinput`; Exit / Home stops Kodi instead of opening the X11 session
+overlay. The helpers, sudoers drop-in, and `kbd` package are image (or host-
+overlay) pieces — an application-only update on an older image without them
+falls back to X11 Kodi. After return, picom prefers EGL (`picom-pi.conf`); if
+DRI3 cannot rebind, PiDeck falls back to xrender so the home screen is still
+composited.
+
 The libCEC Linux backend uses `/dev/cec0`, so check which HDMI connector maps
 to that device and that the local user can access it. Check Input status, the
 PiDeck journal and the HDMI cable; do not run another CEC client concurrently.
@@ -271,7 +286,8 @@ Images built from v0.4.0 or later include `udisks2`, a polkit rule
 (`/etc/X11/xorg.conf.d/00-pideck-keyboard.conf`) that makes German QWERTZ the
 default for every keyboard. The pi-gen build also sets the console keymap
 to German; a keyboard chosen in Raspberry Pi Imager still applies to the
-console. Current images also install Samba (`smbd`/`nmbd`), a guest-capable
+console. Current images also install Samba (`smbd`/`nmbd`), WS-Discovery (`wsdd2`) so
+Kodi and Windows can browse the host without typing an IP, a guest-capable
 `/etc/samba/smb.conf`, and an empty
 `/var/lib/pideck/samba/shares.conf` drop-in that Settings > Drives rewrites
 when you share a mounted drive on the LAN. The privileged updater broker
@@ -305,7 +321,7 @@ with PiDeck on a Raspberry Pi 5:
 
 | Application | Source on the Pi | Remaining work |
 | --- | --- | --- |
-| Kodi | Raspberry Pi OS `kodi` (preinstalled). | Verify graphics, audio and process/window lifecycle. |
+| Kodi | Raspberry Pi OS `kodi` (preinstalled); PiDeck launches DRM/GBM via VT helper. | Verify VT switch, 4K HEVC/DV picture (DRM PRIME in kodi.log), CEC Exit returns home, picom/launcher recovery. |
 | YouTube (Red) | Flathub `com.ktechpit.red` for aarch64 (preinstalled). | Red's QtWebEngine forces `--disable-accelerated-video-decode` (software decode). Verify playback and remote control. |
 | Steam Link | Raspberry Pi OS `steamlink`, which downloads Valve's program at first start; the catalog installs its runtime libraries. | Verify Pi 5 streaming and the process/window lifecycle. Requires a Steam host. |
 | Chromium | Raspberry Pi OS `chromium`, `chromium-l10n` and `rpi-chromium-mods`. | Verify fullscreen launch/return behavior. |

@@ -4,6 +4,15 @@ Each `## vMAJOR.MINOR.PATCH` section is published as the GitHub release notes
 for that tag and shown in PiDeck under **Settings > About** when the update is
 available. Write for people using PiDeck on a TV; keep it short.
 
+## v0.6.64
+
+- Changed: On Raspberry Pi, Kodi launches in a DRM/GBM session on a free VT so
+  4K HEVC and Dolby Vision can use hardware decode; Exit/Home returns to
+  PiDeck. Picom falls back to xrender if EGL cannot rebind after the VT
+  switch.
+- Changed: Images install ``wsdd2`` so Kodi and Windows can discover PiDeck
+  Samba shares without typing an IP.
+
 ## v0.6.63
 
 - Fixed: The launcher no longer freezes for seconds after every remote/key

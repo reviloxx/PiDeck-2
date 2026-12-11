@@ -37,10 +37,11 @@ Fernwartung), not a hardcoded `pideck`.
 
 HDMI surround / CEA channel-map work belongs on the **Pi** (`192.168.0.96`).
 Openbox/maximize/Flatpak regressions are often reproduced on **x86**
-(`192.168.0.11`). If SSH fails, re-check Settings → Network for a DHCP change
-and update this table — do **not** toggle Fernwartung daily; once enabled,
-`ssh.service` stays enabled across reboots and the support key stays in
-`~/.ssh/authorized_keys`.
+(`192.168.0.11`). Kodi 4K HEVC/DV on the Pi uses a VT-switched DRM/GBM
+session (`pideck-kodi-drm`); validate on-device, not under host X11. If SSH
+fails, re-check Settings → Network for a DHCP change and update this table —
+do **not** toggle Fernwartung daily; once enabled, `ssh.service` stays
+enabled across reboots and the support key stays in `~/.ssh/authorized_keys`.
 
 Private key (workstation only): `~/.ssh/pideck-tv-support`. Public key is in
 `assets/support/ssh-authorized-keys`. On the x86 TV the same key is also in

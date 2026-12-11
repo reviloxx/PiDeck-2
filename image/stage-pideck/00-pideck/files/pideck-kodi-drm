@@ -1,0 +1,17 @@
+#!/bin/sh
+# User-facing Kodi launcher for Raspberry Pi DRM/GBM sessions.
+# PiDeck starts this instead of bare `kodi` so playback can use DRM PRIME.
+set -eu
+
+VT_RUN=/usr/lib/pideck/pideck-vt-run
+if [ ! -x "$VT_RUN" ]; then
+  echo "pideck-kodi-drm: missing $VT_RUN (newer image required)" >&2
+  exit 1
+fi
+
+KODI=$(command -v kodi) || {
+  echo "pideck-kodi-drm: kodi not found in PATH" >&2
+  exit 1
+}
+
+exec sudo -n "$VT_RUN" -- "$KODI" --standalone

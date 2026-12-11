@@ -411,7 +411,7 @@ def _configure(root: Path, loop: str, tag: str | None) -> None:
         f"UUID={efi_uuid} /boot/efi vfat umask=0077 0 2\n", encoding="utf-8",
     )
     _run("systemctl", "--root", str(root), "enable", "NetworkManager", "bluetooth.service", "smbd.service",
-         "nmbd.service", "pideck-updater.service", "pideck-grow-root.service",
+         "nmbd.service", "wsdd2.service", "pideck-updater.service", "pideck-grow-root.service",
          "pideck-hibernate-swap.service", "pideck-nvidia-load.service",
          "getty@tty1.service")
     chroot("grub-install", "--target=i386-pc", "--no-nvram", loop)

@@ -260,6 +260,59 @@ def test_apply_release_picom_retries_when_first_start_exits(
     assert len(calls) == 2
 
 
+def test_apply_release_picom_falls_back_to_xrender_on_pi(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """EGL picom-pi failure after DRM VT sessions falls back to picom-vm."""
+    conf = tmp_path / "picom-pi.conf"
+    conf.write_text('backend = "egl"\n', encoding="utf-8")
+    fallback = tmp_path / "picom-vm.conf"
+    fallback.write_text('backend = "xrender"\n', encoding="utf-8")
+    binary = tmp_path / "picom"
+    binary.write_text("#!/bin/sh\n", encoding="utf-8")
+    binary.chmod(0o755)
+    calls: list[str] = []
+    live = {"pids": []}
+
+    monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.setattr("pideck.infrastructure.session.picom.shutil.which", lambda _: str(binary))
+    monkeypatch.setattr(
+        "pideck.infrastructure.session.picom.subprocess.run",
+        lambda *args, **kwargs: (
+            type("Result", (), {"returncode": 0, "stdout": "\n".join(str(p) for p in live["pids"]) + "\n"})()
+            if live["pids"]
+            else type("Result", (), {"returncode": 1, "stdout": ""})()
+        ),
+    )
+    monkeypatch.setattr(
+        "pideck.infrastructure.session.picom._pid_is_alive",
+        lambda pid: pid in live["pids"],
+    )
+
+    def fake_popen(argv, **kwargs):
+        config_path = argv[2]
+        calls.append(config_path)
+        if config_path == str(fallback):
+            live["pids"] = [9003]
+
+    monkeypatch.setattr("pideck.infrastructure.session.picom.subprocess.Popen", fake_popen)
+    clock = {"t": 0.0}
+    monkeypatch.setattr(
+        "pideck.infrastructure.session.picom.time.monotonic",
+        lambda: clock["t"],
+    )
+    monkeypatch.setattr(
+        "pideck.infrastructure.session.picom.time.sleep",
+        lambda seconds: clock.__setitem__("t", clock["t"] + seconds),
+    )
+
+    apply_release_picom(config=conf, force=True)
+
+    assert calls.count(str(conf)) == 2
+    assert str(fallback) in calls
+    assert live["pids"] == [9003]
+
+
 def test_apply_release_picom_noop_without_binary(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Missing picom leaves the session alone."""
     conf = tmp_path / "picom.conf"

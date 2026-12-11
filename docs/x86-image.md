@@ -252,12 +252,13 @@ Images built from v0.4.0 or later include `udisks2`, a polkit rule
 (`/etc/polkit-1/rules.d/50-pideck-udisks.rules`) that lets the session user's
 `plugdev` group mount, unmount and power off data drives, and an Xorg snippet
 (`/etc/X11/xorg.conf.d/00-pideck-keyboard.conf`) that makes German QWERTZ the
-default for every keyboard. Current images also install Samba (`smbd`/`nmbd`),
-a guest-capable `/etc/samba/smb.conf`, and an empty
-`/var/lib/pideck/samba/shares.conf` drop-in that Settings > Drives rewrites
-when you share a mounted drive on the LAN. The privileged updater broker
-exposes `share_enable` / `share_disable` for those exports. The hostname is
-`pideck`, so LAN clients can open `smb://pideck/<ShareName>` as Guest. The
+default for every keyboard. Current images also install Samba (`smbd`/`nmbd`), WS-Discovery (`wsdd2`) so
+Kodi and Windows can browse the host without typing an IP, a guest-capable
+`/etc/samba/smb.conf`, and an empty `/var/lib/pideck/samba/shares.conf`
+drop-in that Settings > Drives rewrites when you share a mounted drive on the
+LAN. The privileged updater broker exposes `share_enable` / `share_disable`
+for those exports. The hostname is `pideck`, so LAN clients can open
+`smb://pideck/<ShareName>` as Guest. The
 v0.4.0 application update adds the Drives window and the keyboard layout
 setting to older images too, but mounting or sharing drives there reports
 that a newer image is required, because application updates do not install

@@ -51,11 +51,14 @@ from pideck.infrastructure.audio_preferences import AudioPreferencesStore
 from pideck.infrastructure.kodi_acceleration import configure_kodi_acceleration
 from pideck.infrastructure.kodi_audio import configure_kodi_audio
 from pideck.infrastructure.kodi_cec import disable_kodi_cec
+from pideck.infrastructure.kodi_drm import kodi_drm_wrapper_available
 from pideck.infrastructure.kodi_advancedsettings import configure_kodi_advancedsettings
 from pideck.infrastructure.kodi_keymap import configure_kodi_keymap
 from pideck.infrastructure.kodi_splash import configure_kodi_splash
 from pideck.infrastructure.kodi_trailer_audio import configure_kodi_trailer_audio
 from pideck.infrastructure.kodi_youtube import configure_kodi_youtube
+from pideck.infrastructure.switching_key_injector import SwitchingKeyInjector
+from pideck.infrastructure.uinput_key_injector import UinputKeyInjector
 from pideck.application.ports.audio import AudioError, HdmiAudioMode
 from pideck.infrastructure.session.openbox import apply_release_openbox
 from pideck.infrastructure.session.picom import (
@@ -846,6 +849,32 @@ def main(arguments: Sequence[str] | None = None) -> int:
         Qt.ConnectionType.QueuedConnection,
     )
     visibility_detector = X11WindowVisibilityDetector()
+
+    def pauses_session_compositor(application_definition: ApplicationDefinition) -> bool:
+        """Pause picom for Steam Link and for Pi DRM Kodi (no X window to composite)."""
+        if application_definition.identifier == "steam-link":
+            return True
+        return (
+            application_definition.identifier == "kodi" and kodi_drm_wrapper_available()
+        )
+
+    def skips_x11_visibility(application_definition: ApplicationDefinition) -> bool:
+        """DRM Kodi has no X11 window for wmctrl to detect."""
+        return (
+            application_definition.identifier == "kodi" and kodi_drm_wrapper_available()
+        )
+
+    def drm_kodi_session_active() -> bool:
+        """True while Pi DRM Kodi owns the seat (no X11 overlay can cover it)."""
+        snapshot = session_service.snapshot
+        application = snapshot.application
+        return (
+            snapshot.state in (SessionState.STARTING, SessionState.RUNNING)
+            and application is not None
+            and application.identifier == "kodi"
+            and kodi_drm_wrapper_available()
+        )
+
     session_service = ApplicationSessionService(
         dependencies.process_supervisor,
         session_observer,
@@ -853,9 +882,14 @@ def main(arguments: Sequence[str] | None = None) -> int:
         cec_adapter,
         releases_input=lambda _app: False,
         compositor_resource=_PicomSessionResource(),
-        pauses_compositor=lambda app: app.identifier == "steam-link",
+        pauses_compositor=pauses_session_compositor,
+        skips_visibility=skips_x11_visibility,
     )
-    key_injector = X11KeyInjector()
+    key_injector = SwitchingKeyInjector(
+        X11KeyInjector(),
+        UinputKeyInjector(),
+        use_uinput=drm_kodi_session_active,
+    )
     input_forwarding = InputForwardingService(key_injector)
 
     def session_active() -> bool:
@@ -949,8 +983,15 @@ def main(arguments: Sequence[str] | None = None) -> int:
         session_overlay.open_overlay()
 
     def toggle_session_overlay() -> None:
-        """Open or dismiss the overlay while an application session is active."""
+        """Open or dismiss the overlay while an application session is active.
+
+        DRM Kodi runs on another VT, so the X11 overlay cannot be shown; Exit /
+        Home stop Kodi and return to the launcher instead.
+        """
         if not session_active():
+            return
+        if drm_kodi_session_active():
+            session_service.stop()
             return
         if session_overlay_visible():
             dismiss_session_overlay()
