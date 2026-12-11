@@ -4,6 +4,12 @@ Each `## vMAJOR.MINOR.PATCH` section is published as the GitHub release notes
 for that tag and shown in PiDeck under **Settings > About** when the update is
 available. Write for people using PiDeck on a TV; keep it short.
 
+## v0.6.65
+
+- Changed: Picom pauses for every Kodi session (not only Pi DRM), so x86
+  NVIDIA VDPAU playback is not GLX-composited the way Steam Link already
+  avoided.
+
 ## v0.6.64
 
 - Changed: On Raspberry Pi, Kodi launches in a DRM/GBM session on a free VT so

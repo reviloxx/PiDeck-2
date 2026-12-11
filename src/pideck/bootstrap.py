@@ -119,14 +119,14 @@ _LOGGER = logging.getLogger(__name__)
 
 
 class _PicomSessionResource:
-    """Pause picom around Steam Link so the stream is not GLX-composited."""
+    """Pause picom around Steam Link / Kodi so video is not GLX-composited."""
 
     def suspend(self) -> None:
-        """Stop picom before Steam Link starts."""
+        """Stop picom before the client starts."""
         pause_picom_for_client()
 
     def resume(self) -> None:
-        """Restore release picom after Steam Link exits."""
+        """Restore release picom after the client exits."""
         resume_picom_after_client()
 
 
@@ -851,12 +851,13 @@ def main(arguments: Sequence[str] | None = None) -> int:
     visibility_detector = X11WindowVisibilityDetector()
 
     def pauses_session_compositor(application_definition: ApplicationDefinition) -> bool:
-        """Pause picom for Steam Link and for Pi DRM Kodi (no X window to composite)."""
-        if application_definition.identifier == "steam-link":
-            return True
-        return (
-            application_definition.identifier == "kodi" and kodi_drm_wrapper_available()
-        )
+        """Pause picom for Steam Link and Kodi so video is not GLX/EGL-composited.
+
+        Steam Link drops frames under a redirected compositor. Kodi on x86
+        NVIDIA (VDPAU under X11) and on Pi (DRM/GBM VT or X11 fallback) has the
+        same problem while picom keeps the window redirected.
+        """
+        return application_definition.identifier in {"steam-link", "kodi"}
 
     def skips_x11_visibility(application_definition: ApplicationDefinition) -> bool:
         """DRM Kodi has no X11 window for wmctrl to detect."""

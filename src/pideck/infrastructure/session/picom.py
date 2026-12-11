@@ -107,21 +107,21 @@ def live_picom_running() -> bool:
 
 
 def pause_picom_for_client() -> None:
-    """Stop picom so a fullscreen streaming client is not GLX-composited.
+    """Stop picom so Steam Link / Kodi are not GLX-composited.
 
-    Steam Link (and similar) drop frames when picom keeps the window redirected
+    Those clients drop frames or tear when picom keeps the window redirected
     with ``unredir-if-possible = false``. Failures are logged and never raised.
     """
     if not live_picom_running():
         return
     if _stop_picom():
-        _LOGGER.info("Paused picom for fullscreen streaming client")
+        _LOGGER.info("Paused picom for fullscreen video client")
     else:
-        _LOGGER.warning("Unable to pause picom for fullscreen streaming client")
+        _LOGGER.warning("Unable to pause picom for fullscreen video client")
 
 
 def resume_picom_after_client() -> None:
-    """Restart release picom after a fullscreen streaming client exits."""
+    """Restart release picom after Steam Link / Kodi exits."""
     apply_release_picom(force=True)
 
 
