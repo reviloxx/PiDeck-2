@@ -90,6 +90,18 @@ echo "$KODI_LANGUAGE_SHA256  $kodi_language" | sha256sum -c -
 bsdtar -xf "$kodi_language" -C "${ROOTFS_DIR}/usr/share/kodi/addons"
 rm -f "$kodi_language"
 
+# YouTube trailer stack for the video library (pinned Omega zips + ISA from apt).
+while read -r addon_url addon_sha _; do
+  case "$addon_url" in
+    ''|\#*) continue ;;
+  esac
+  addon_zip="$(mktemp)"
+  curl -fsSL --proto '=https' --proto-redir '=https' -o "$addon_zip" "$addon_url"
+  echo "$addon_sha  $addon_zip" | sha256sum -c -
+  bsdtar -xf "$addon_zip" -C "${ROOTFS_DIR}/usr/share/kodi/addons"
+  rm -f "$addon_zip"
+done < files/kodi-youtube-addons.env
+
 # Every image installs an updatable release tree; the builder always writes release-version.
 version="$(cat files/project/release-version)"
 release="${ROOTFS_DIR}/usr/lib/pideck/releases/$version"

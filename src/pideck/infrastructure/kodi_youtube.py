@@ -23,6 +23,7 @@ _REQUEST_CLIENT = (
 )
 _SETTINGS = Path(".kodi") / "userdata" / "addon_data" / _ADDON_ID / "settings.xml"
 _PATCH_MARKER = "PiDeck: ANDROID adaptive URLs 403"
+_VR_PATCH_MARKER = "PiDeck: ANDROID_VR adaptive"
 
 # ANDROID (client 3 / android_testsuite_params) adaptive ranges 403 after ~60s.
 _ANDROID_BLOCK_OLD = """        'android_testsuite_params': {
@@ -54,9 +55,19 @@ _ANDROID_BLOCK_NEW = """        'android_testsuite_params': {
             '_use_adaptive': False,  # PiDeck: ANDROID adaptive URLs 403 after ~60s
             '_use_subtitles': 'optional',"""
 
+# ANDROID_VR (client 28) is often chosen for trailers and 403s the same way.
+_ANDROID_VR_BLOCK_OLD = """            '_auth_type': 'vr',
+            '_use_subtitles': False,"""
+
+_ANDROID_VR_BLOCK_NEW = """            '_auth_type': 'vr',
+            '_use_adaptive': False,  # PiDeck: ANDROID_VR adaptive
+            '_use_subtitles': False,"""
+
 _SETTINGS_VALUES = {
     "kodion.default_player.fallback_video": "true",
     "youtube.http.stream_redirect": "true",
+    "youtube.language": "de",
+    "youtube.region": "DE",
 }
 
 
@@ -79,17 +90,37 @@ def _patch_request_client(home: Path) -> None:
         _LOGGER.info("YouTube request_client missing at %s; skip 403 patch", path)
         return
     text = path.read_text(encoding="utf-8")
-    if _PATCH_MARKER in text:
+    updated = text
+    if _PATCH_MARKER in updated:
         _LOGGER.info("YouTube ANDROID adaptive patch already present")
-    elif _ANDROID_BLOCK_OLD in text:
-        path.write_text(text.replace(_ANDROID_BLOCK_OLD, _ANDROID_BLOCK_NEW, 1), encoding="utf-8")
+    elif _ANDROID_BLOCK_OLD in updated:
+        updated = updated.replace(_ANDROID_BLOCK_OLD, _ANDROID_BLOCK_NEW, 1)
         _LOGGER.info("Patched YouTube android_testsuite_params _use_adaptive=False")
     else:
         _LOGGER.warning(
             "YouTube request_client layout changed; ANDROID 403 patch not applied (%s)",
             path,
         )
-        return
+
+    if _VR_PATCH_MARKER in updated:
+        _LOGGER.info("YouTube ANDROID_VR adaptive patch already present")
+    elif "'android_vr':" in updated and _ANDROID_VR_BLOCK_OLD in updated:
+        # Only rewrite the VR client block (first vr auth_type occurrence).
+        vr_at = updated.find("'android_vr':")
+        old_at = updated.find(_ANDROID_VR_BLOCK_OLD, vr_at)
+        next_client = updated.find("\n        '", vr_at + 1)
+        if old_at > 0 and (next_client < 0 or old_at < next_client):
+            updated = (
+                updated[:old_at] + _ANDROID_VR_BLOCK_NEW + updated[old_at + len(_ANDROID_VR_BLOCK_OLD) :]
+            )
+            _LOGGER.info("Patched YouTube android_vr _use_adaptive=False")
+        else:
+            _LOGGER.warning("YouTube android_vr layout changed; VR 403 patch not applied (%s)", path)
+    else:
+        _LOGGER.warning("YouTube android_vr block missing; VR 403 patch not applied (%s)", path)
+
+    if updated != text:
+        path.write_text(updated, encoding="utf-8")
     # Drop bytecode so the patched module is loaded on next Kodi start.
     cache = path.parent / "__pycache__"
     if cache.is_dir():

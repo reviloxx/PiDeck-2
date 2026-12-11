@@ -4,6 +4,18 @@ Each `## vMAJOR.MINOR.PATCH` section is published as the GitHub release notes
 for that tag and shown in PiDeck under **Settings > About** when the update is
 available. Write for people using PiDeck on a TV; keep it short.
 
+## v0.6.68
+
+- Fixed: Kodi library trailers switch HDMI to stereo and restore surround when
+  the movie starts (title-based detection; no more stuck-on-stereo). Trailer
+  audio shutdown no longer blocks DRM quit.
+- Fixed: YouTube ANDROID_VR streams skip adaptive URLs that 403 after ~a
+  minute, matching the existing ANDROID client patch.
+- Changed: Images install ``kodi-inputstream-adaptive`` / ``libwebm1`` and the
+  pinned ``plugin.video.youtube`` stack for library trailers. Application
+  updates seed the YouTube add-ons when missing and prefer German trailer
+  URLs when the UI language is German.
+
 ## v0.6.67
 
 - Fixed: Pi DRM Kodi exits cleanly back to the launcher (launch ``kodi.bin``

@@ -141,7 +141,7 @@ def test_image_configuration_and_assets(tmp_path: Path) -> None:
     assert not config.home.visible_applications or set(config.home.visible_applications) == set(applications)
     assert config.settings.language == "de"
     packages = (STAGE / "00-pideck" / "00-packages-nr").read_text().split()
-    assert {"kodi", "flatpak"} <= set(packages)
+    assert {"kodi", "kodi-inputstream-adaptive", "libwebm1", "flatpak"} <= set(packages)
     catalog = load_catalog(ROOT / "assets/catalog/applications.yaml")
     youtube = next(item for item in catalog if item.identifier == "youtube")
     assert youtube.application.arguments == ("run", "com.ktechpit.red", "--tv")
@@ -211,6 +211,8 @@ def test_prepare_stage_copies_snapshot_and_enables_only_custom_export(tmp_path: 
     assert 'flatpak config --system --set languages "de;en"' in run_script
     assert "systemctl mask nxserver.service" not in run_script
     assert 'sha256sum -c -' in run_script and "usr/share/kodi/addons" in run_script
+    assert "kodi-youtube-addons.env" in run_script
+    assert (FILES / "kodi-youtube-addons.env").is_file()
     assert "usr/lib/udev/rules.d/56-steamlink.rules" in run_script
     assert "etc/bluetooth/input.conf" in run_script
     assert "etc/bluetooth/main.conf" in run_script

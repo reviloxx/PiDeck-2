@@ -315,6 +315,42 @@ def _install_kodi_language(root: Path) -> None:
         archive.extractall(target)
 
 
+def kodi_youtube_addon_pins(
+    path: Path = PI_FILES / "kodi-youtube-addons.env",
+) -> list[tuple[str, str]]:
+    """Return pinned URL/SHA-256 pairs for the YouTube trailer add-on stack."""
+    pins: list[tuple[str, str]] = []
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split()
+        if len(parts) < 2:
+            raise ValueError(f"Invalid Kodi YouTube add-on pin: {raw!r}")
+        url, sha256 = parts[0], parts[1]
+        if not url.startswith("https://") or len(sha256) != 64:
+            raise ValueError(f"Invalid Kodi YouTube add-on pin: {raw!r}")
+        pins.append((url, sha256))
+    if not pins:
+        raise ValueError("No Kodi YouTube add-on pins configured")
+    return pins
+
+
+def _install_kodi_youtube_addons(root: Path) -> None:
+    """Install the verified YouTube trailer add-ons as bundled Kodi add-ons."""
+    target = root / "usr/share/kodi/addons"
+    target.mkdir(parents=True, exist_ok=True)
+    for url, sha256 in kodi_youtube_addon_pins():
+        with urllib.request.urlopen(url, timeout=120) as response:
+            data = response.read()
+        if hashlib.sha256(data).hexdigest() != sha256:
+            raise ValueError(f"Kodi YouTube add-on checksum does not match: {url}")
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            if any(name.startswith("/") or ".." in Path(name).parts for name in archive.namelist()):
+                raise ValueError(f"Unsafe path in Kodi YouTube add-on: {url}")
+            archive.extractall(target)
+
+
 def _configure_locale(root: Path, chroot: Callable[..., str]) -> None:
     """Default the appliance to German with the Berlin time zone."""
     (root / "etc/locale.gen").write_text(f"{LOCALE} UTF-8\nen_US.UTF-8 UTF-8\n", encoding="utf-8")
@@ -405,6 +441,7 @@ def _configure(root: Path, loop: str, tag: str | None) -> None:
     policy.unlink()
     _write_inputs(root, tag)
     _install_kodi_language(root)
+    _install_kodi_youtube_addons(root)
     _configure_locale(root, chroot)
     chroot("update-initramfs", "-u", "-k", "all")
     for group in ("audio", "video", "render", "input", "plugdev"):

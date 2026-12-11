@@ -240,7 +240,7 @@ def test_x86_runtime_inputs_match_shared_appliance(tmp_path: Path) -> None:
     assert "VaapiOnNvidiaGPUs" in "\x00".join(chrome.definition_for("amd64").arguments)
     assert (x86_build.INPUTS / "pideck-video-profile.sh").is_file()
     assert (x86_build.INPUTS / "chromium-pideck").is_file()
-    assert {"kodi", "flatpak"} <= packages
+    assert {"kodi", "kodi-inputstream-adaptive", "libwebm1", "flatpak"} <= packages
     assert config.settings.language == "de"
     assert {
         "bluez", "python3-pyside6.qtdbus", "pulseaudio-utils",
@@ -507,6 +507,15 @@ def test_kodi_language_pin_is_verified() -> None:
     url, sha256 = x86_build.kodi_language_pin()
     assert url.startswith("https://") and "resource.language.de_de" in url
     assert len(sha256) == 64
+
+
+def test_kodi_youtube_addon_pins_are_verified() -> None:
+    """YouTube trailer add-on pins are HTTPS URLs with 64-char digests."""
+    pins = x86_build.kodi_youtube_addon_pins()
+    assert pins
+    assert any("plugin.video.youtube" in url for url, _ in pins)
+    for url, sha256 in pins:
+        assert url.startswith("https://") and len(sha256) == 64
 
 
 def test_kodi_language_install_rejects_wrong_checksum(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -38,7 +38,7 @@ def test_overwrites_managed_addon_files(tmp_path: Path) -> None:
 
     configure_kodi_trailer_audio(home=tmp_path, seed=SEED)
 
-    assert 'version="1.5.0"' in (addon / "addon.xml").read_text(encoding="utf-8")
+    assert 'version="1.5.3"' in (addon / "addon.xml").read_text(encoding="utf-8")
     assert (other / "addon.xml").read_text(encoding="utf-8") == "<addon id='youtube' />\n"
 
 
@@ -77,6 +77,10 @@ def test_youtube_path_markers_cover_plugin_and_cdn() -> None:
     )
     assert not module._is_youtube_path("/home/pideck/Movies/Film.mkv")
     assert not module._is_youtube_path("")
+    assert module._is_trailer_title("RESIDENT EVIL – Official Teaser Trailer (4K)")
+    assert module._is_trailer_title("RESIDENT EVIL Trailer 2 German Deutsch (2026)")
+    assert not module._is_trailer_title("Resident Evil")
+    assert 'version="1.5.3"' in (SEED / "addon.xml").read_text(encoding="utf-8")
 
 
 def test_enables_addon_in_existing_database(tmp_path: Path) -> None:

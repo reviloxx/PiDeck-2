@@ -317,14 +317,15 @@ Europe/Berlin; a time zone chosen in Raspberry Pi Imager still applies. Flatpak
 installs German translations, Firefox ESR uses its German language pack and the
 `RequestedLocales` policy in `/etc/firefox/policies/policies.json`, and Kodi's
 German language add-on is bundled in `/usr/share/kodi/addons` after the build
-verifies its pinned SHA-256 from `kodi-language.env`.
+verifies its pinned SHA-256 from `kodi-language.env`. The YouTube trailer
+add-on stack is installed the same way from `kodi-youtube-addons.env`.
 
 The following are package-availability findings, not proof that the apps work
 with PiDeck on a Raspberry Pi 5:
 
 | Application | Source on the Pi | Remaining work |
 | --- | --- | --- |
-| Kodi | Raspberry Pi OS `kodi` (preinstalled); PiDeck launches DRM/GBM via VT helper. | Verify VT switch, 4K HEVC/DV picture (DRM PRIME in kodi.log), CEC Exit returns home, picom/launcher recovery. |
+| Kodi | Raspberry Pi OS `kodi` plus `kodi-inputstream-adaptive` / `libwebm1` and the pinned `plugin.video.youtube` stack for library trailers; PiDeck launches DRM/GBM via VT helper. | Verify VT switch, 4K HEVC/DV picture (DRM PRIME in kodi.log), German YouTube trailers, CEC Exit returns home, picom/launcher recovery. |
 | YouTube (Red) | Flathub `com.ktechpit.red` for aarch64 (preinstalled). | Red's QtWebEngine forces `--disable-accelerated-video-decode` (software decode). Verify playback and remote control. |
 | Steam Link | Raspberry Pi OS `steamlink`, which downloads Valve's program at first start; the catalog installs its runtime libraries. | Verify Pi 5 streaming and the process/window lifecycle. Requires a Steam host. |
 | Chromium | Raspberry Pi OS `chromium`, `chromium-l10n` and `rpi-chromium-mods`. | Verify fullscreen launch/return behavior. |

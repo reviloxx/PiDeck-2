@@ -13,6 +13,8 @@ zstd
 locales
 tzdata
 kodi
+kodi-inputstream-adaptive
+libwebm1
 cec-utils
 inputattach
 python3-pyside6.qtwidgets

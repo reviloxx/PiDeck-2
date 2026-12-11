@@ -20,6 +20,23 @@ YOUTUBE_MARKERS = (
     "youtu.be/",
     "youtube-nocookie.com/",
 )
+# Library "Play trailer" keeps Player.GetItem.file on the movie path; titles still say trailer.
+_TRAILER_TITLE_MARKERS = (
+    "trailer",
+    "teaser",
+    "trailers",
+    "offizieller trailer",
+    "offizieller teaser",
+    "kinothailer",
+    "kinotrailer",
+)
+_TITLE_LABELS = (
+    "Player.Title",
+    "Player.DisplayTitle",
+    "VideoPlayer.Title",
+    "ListItem.Title",
+    "ListItem.Label",
+)
 _INFO_LABELS = (
     "Player.Filenameandpath",
     "Player.File",
@@ -29,10 +46,10 @@ _INFO_LABELS = (
     "ListItem.FolderPath",
     "Container.FolderPath",
     "Container.PluginName",
-)
+) + _TITLE_LABELS
 # ~10s of post-OnPlay polling; trailers often resolve the real path after AV start.
 _PENDING_CHECKS = 200
-_SERVICE_VERSION = "1.5.0"
+_SERVICE_VERSION = "1.5.3"
 # Ignore early buffering; then abort if playback time stops advancing.
 _STALL_GRACE_S = 20.0
 _STALL_ABORT_S = 5.0
@@ -87,6 +104,15 @@ def _is_youtube_path(path) -> bool:
         path = str(path)
     path = path.lower()
     return any(marker in path for marker in YOUTUBE_MARKERS)
+
+
+def _is_trailer_title(text) -> bool:
+    if text is None:
+        return False
+    if not isinstance(text, str):
+        text = str(text)
+    lowered = text.lower()
+    return any(marker in lowered for marker in _TRAILER_TITLE_MARKERS)
 
 
 def _jsonrpc(method: str, params=None):
@@ -369,12 +395,20 @@ class TrailerAudioService(xbmc.Monitor):
     def _evaluate_playing(self, hint_path: str = "") -> None:
         paths = _candidate_paths(hint_path)
         youtube_path = next((path for path in paths if _is_youtube_path(path)), "")
+        title = xbmc.getInfoLabel("Player.Title") or xbmc.getInfoLabel("VideoPlayer.Title") or ""
+        trailer_label = next((path for path in paths if _is_trailer_title(path)), "")
+        if not trailer_label and _is_trailer_title(title):
+            trailer_label = title
         if youtube_path:
             self._enter_stereo(youtube_path)
             return
+        # Library "Play trailer": GetItem.file stays on the movie; the title still says trailer.
+        if trailer_label:
+            self._enter_stereo(trailer_label)
+            return
         if not self._trailer_active:
             return
-        # Only leave trailer mode for a definite non-YouTube file.
+        # Feature playback (or any non-YouTube file) must leave stereo immediately.
         concrete = next((path for path in paths if path), "")
         if concrete and not _is_youtube_path(concrete):
             self._schedule_restore("non-youtube", delay_ms=_RESTORE_QUICK_MS)
@@ -446,8 +480,16 @@ class TrailerAudioService(xbmc.Monitor):
                 _log(f"loop error: {exc}", xbmc.LOGERROR)
             if self.waitForAbort(0.05):
                 break
-        if self._trailer_active:
-            self._restore_now("shutdown")
+        # Never block Kodi's shutdown path on Pulse retries — DRM/GBM quit already
+        # races LanguageInvokers; a long restore here leaves the VT frozen.
+        if self._trailer_active or self._restore_after > 0:
+            _log("shutdown restore (best-effort, no retries)")
+            try:
+                _set_hdmi_mode(self._restore_mode)
+            except Exception as exc:  # noqa: BLE001
+                _log(f"shutdown restore failed: {exc}", xbmc.LOGWARNING)
+            self._trailer_active = False
+            self._restore_after = 0.0
         _log("service stopped")
 
 

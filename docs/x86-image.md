@@ -44,9 +44,12 @@ installs German translations (`languages de;en`), Firefox ESR gets the
 `firefox-esr-l10n-de` language pack and a `RequestedLocales` policy in
 `/etc/firefox/policies/policies.json`, and Kodi's German language add-on is
 bundled in `/usr/share/kodi/addons`, downloaded at build time and verified
-against the SHA-256 in `kodi-language.env`. Existing images cannot gain these
-prerequisites through an application update; there, only Flatpak applications
-can be installed.
+against the SHA-256 in `kodi-language.env`. From v0.6.68 the image also
+installs ``kodi-inputstream-adaptive`` / ``libwebm1`` and the pinned
+``plugin.video.youtube`` stack (`kodi-youtube-addons.env`) for library
+trailers. Existing images cannot gain apt packages through an application
+update; the YouTube zip stack can still be seeded when Kodi launches. Flatpak
+applications can still be installed from Settings.
 
 ## HDMI-CEC
 
