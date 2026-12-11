@@ -11,10 +11,28 @@ import time
 import xbmc
 
 HDMI_MODE_BIN = os.path.expanduser("~/.local/bin/pideck-hdmi-mode")
+# Match plugin URLs and resolved CDN/stream URLs (GetItem often flips to googlevideo).
 YOUTUBE_MARKERS = (
     "plugin.video.youtube",
     "plugin://plugin.video.youtube",
+    "googlevideo.com",
+    "youtube.com/",
+    "youtu.be/",
+    "youtube-nocookie.com/",
 )
+_INFO_LABELS = (
+    "Player.Filenameandpath",
+    "Player.File",
+    "ListItem.FileNameAndPath",
+    "ListItem.FilenameAndPath",
+    "ListItem.Path",
+    "ListItem.FolderPath",
+    "Container.FolderPath",
+    "Container.PluginName",
+)
+# ~10s of post-OnPlay polling; trailers often resolve the real path after AV start.
+_PENDING_CHECKS = 200
+_SERVICE_VERSION = "1.3.0"
 
 
 def _log(msg: str, level=xbmc.LOGINFO) -> None:
@@ -98,6 +116,35 @@ def _playing_file() -> str:
     return label if isinstance(label, str) else str(label)
 
 
+def _candidate_paths(hint_path: str = "") -> list[str]:
+    """Collect every path/label that might identify a YouTube trailer play."""
+    found: list[str] = []
+    seen: set[str] = set()
+
+    def add(value) -> None:
+        if not isinstance(value, str):
+            if value is None:
+                return
+            value = str(value)
+        text = value.strip()
+        if not text:
+            return
+        key = text.lower()
+        if key in seen:
+            return
+        seen.add(key)
+        found.append(text)
+
+    add(hint_path)
+    add(_playing_file())
+    for label in _INFO_LABELS:
+        try:
+            add(xbmc.getInfoLabel(label))
+        except Exception:  # noqa: BLE001
+            continue
+    return found
+
+
 def _path_from_notify_data(data) -> str:
     if data is None or isinstance(data, (int, float)):
         return ""
@@ -111,8 +158,11 @@ def _path_from_notify_data(data) -> str:
     item = data.get("item") or {}
     if not isinstance(item, dict):
         return ""
-    path = item.get("file")
-    return path if isinstance(path, str) else ""
+    for key in ("file", "path", "id"):
+        value = item.get(key)
+        if isinstance(value, str) and value:
+            return value
+    return ""
 
 
 def _is_preferred_sink(sink: str) -> bool:
@@ -138,6 +188,25 @@ class TrailerAudioService(xbmc.Monitor):
         self._trailer_active = False
         self._pending_checks = 0
         self._restore_after = 0.0  # monotonic deadline; 0 = none
+        self._play_poll = 0
+        self._restore_mode = self._detect_restore_mode()
+
+    @staticmethod
+    def _detect_restore_mode() -> str:
+        """Use restore when the helper advertises it; otherwise surround."""
+        try:
+            completed = subprocess.run(
+                [HDMI_MODE_BIN],
+                env=_env(),
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+        except Exception:  # noqa: BLE001
+            return "surround"
+        blob = f"{completed.stdout or ''}{completed.stderr or ''}".lower()
+        return "restore" if "restore" in blob else "surround"
 
     def _enter_stereo(self, path: str) -> None:
         self._restore_after = 0.0
@@ -162,18 +231,18 @@ class TrailerAudioService(xbmc.Monitor):
         _log(f"schedule restore after {reason} in {delay_ms}ms")
 
     def _restore_now(self, reason: str) -> None:
-        _log(f"restore now ({reason}) → preferred mode")
+        _log(f"restore now ({reason}) → preferred mode ({self._restore_mode})")
         for _ in range(10):
             if not xbmc.Player().isPlaying():
                 break
             xbmc.sleep(100)
         xbmc.sleep(300)
-        sink = _set_hdmi_mode("restore")
+        sink = _set_hdmi_mode(self._restore_mode)
         if not _is_preferred_sink(sink):
             _log(f"restore incomplete ({sink!r}); retrying", xbmc.LOGWARNING)
             for attempt in range(1, 6):
                 xbmc.sleep(300 * attempt)
-                sink = _set_hdmi_mode("restore")
+                sink = _set_hdmi_mode(self._restore_mode)
                 if _is_preferred_sink(sink):
                     break
             if not _is_preferred_sink(sink):
@@ -186,10 +255,16 @@ class TrailerAudioService(xbmc.Monitor):
         _log(f"restore ok → {sink}")
 
     def _evaluate_playing(self, hint_path: str = "") -> None:
-        path = hint_path if isinstance(hint_path, str) and hint_path else _playing_file()
-        if _is_youtube_path(path):
-            self._enter_stereo(path)
-        elif self._trailer_active and isinstance(path, str) and path and not _is_youtube_path(path):
+        paths = _candidate_paths(hint_path)
+        youtube_path = next((path for path in paths if _is_youtube_path(path)), "")
+        if youtube_path:
+            self._enter_stereo(youtube_path)
+            return
+        if not self._trailer_active:
+            return
+        # Only leave trailer mode for a definite non-YouTube file.
+        concrete = next((path for path in paths if path), "")
+        if concrete and not _is_youtube_path(concrete):
             self._schedule_restore("non-youtube")
 
     def onNotification(self, sender, method, data):  # noqa: N802
@@ -198,10 +273,15 @@ class TrailerAudioService(xbmc.Monitor):
             if method.endswith("Player.OnPlay") or method == "Player.OnPlay":
                 self._restore_after = 0.0
                 hint = _path_from_notify_data(data)
-                self._pending_checks = 30
+                self._pending_checks = _PENDING_CHECKS
+                _log(f"OnPlay sender={sender!r} hint={hint!r}")
                 self._evaluate_playing(hint)
             elif method.endswith("Player.OnAVStart") or method == "Player.OnAVStart":
-                self._evaluate_playing(_path_from_notify_data(data))
+                hint = _path_from_notify_data(data)
+                if self._pending_checks < 40:
+                    self._pending_checks = 40
+                _log(f"OnAVStart hint={hint!r}")
+                self._evaluate_playing(hint)
             elif (
                 method.endswith("Player.OnStop")
                 or method == "Player.OnStop"
@@ -214,8 +294,8 @@ class TrailerAudioService(xbmc.Monitor):
             _log(f"onNotification error: {exc}", xbmc.LOGERROR)
 
     def run(self) -> None:
-        _log("service started v1.2.0")
-        sink = _set_hdmi_mode("restore")
+        _log(f"service started v{_SERVICE_VERSION} restore_mode={self._restore_mode}")
+        sink = _set_hdmi_mode(self._restore_mode)
         if not _is_preferred_sink(sink):
             _log(f"startup restore incomplete ({sink!r})", xbmc.LOGWARNING)
         while not self.abortRequested():
@@ -223,6 +303,15 @@ class TrailerAudioService(xbmc.Monitor):
                 if self._pending_checks > 0:
                     self._evaluate_playing()
                     self._pending_checks -= 1
+                # Safety net: some YouTube entry points skip usable OnPlay paths.
+                self._play_poll += 1
+                if (
+                    not self._trailer_active
+                    and self._pending_checks <= 0
+                    and self._play_poll % 10 == 0
+                    and xbmc.Player().isPlaying()
+                ):
+                    self._evaluate_playing()
                 if self._restore_after > 0 and time.monotonic() >= self._restore_after:
                     self._restore_now("scheduled")
                 elif self._trailer_active and self._restore_after <= 0 and not xbmc.Player().isPlaying():

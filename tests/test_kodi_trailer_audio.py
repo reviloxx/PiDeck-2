@@ -38,8 +38,45 @@ def test_overwrites_managed_addon_files(tmp_path: Path) -> None:
 
     configure_kodi_trailer_audio(home=tmp_path, seed=SEED)
 
-    assert 'version="1.2.0"' in (addon / "addon.xml").read_text(encoding="utf-8")
+    assert 'version="1.3.0"' in (addon / "addon.xml").read_text(encoding="utf-8")
     assert (other / "addon.xml").read_text(encoding="utf-8") == "<addon id='youtube' />\n"
+
+
+def test_youtube_path_markers_cover_plugin_and_cdn() -> None:
+    """Trailer detection must match plugin URLs and resolved googlevideo streams."""
+    import importlib.util
+    import sys
+    from types import ModuleType
+
+    xbmc = ModuleType("xbmc")
+    xbmc.LOGINFO = 0
+    xbmc.LOGERROR = 1
+    xbmc.LOGWARNING = 2
+    xbmc.log = lambda *_a, **_k: None
+    xbmc.Monitor = object
+    xbmc.Player = object
+    xbmc.getInfoLabel = lambda *_a, **_k: ""
+    xbmc.executeJSONRPC = lambda *_a, **_k: "{}"
+    xbmc.sleep = lambda *_a, **_k: None
+    sys.modules["xbmc"] = xbmc
+
+    path = SEED / "service.py"
+    spec = importlib.util.spec_from_file_location("trailer_audio_service", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    assert module._is_youtube_path(
+        "plugin://plugin.video.youtube/play/?video_id=skiD2oYeCJY"
+    )
+    assert module._is_youtube_path(
+        "plugin://plugin.video.youtube/?action=play_video&videoid=Bp4ouxXN0yo"
+    )
+    assert module._is_youtube_path(
+        "https://rr1---sn-abc.googlevideo.com/videoplayback?id=1"
+    )
+    assert not module._is_youtube_path("/home/pideck/Movies/Film.mkv")
+    assert not module._is_youtube_path("")
 
 
 def test_enables_addon_in_existing_database(tmp_path: Path) -> None:
