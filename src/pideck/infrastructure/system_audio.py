@@ -169,7 +169,12 @@ class PulseAudioGateway:
             self._enable_passthrough_formats(sink_name)
 
     def ensure_hdmi(self, *, hdmi_mode: HdmiAudioMode = HdmiAudioMode.SURROUND) -> None:
-        """Promote the default sink for surround PCM or bitstream passthrough."""
+        """Promote an HDMI sink for surround PCM or bitstream passthrough.
+
+        Never keeps motherboard S/PDIF or analog as the default: if Pulse has
+        drifted there (common after mode flaps), switch to a live HDMI sink
+        first, then apply the requested profile/remap.
+        """
         info = self._load_json("info")
         if not isinstance(info, dict):
             raise AudioError("The audio service returned invalid data")
@@ -177,6 +182,11 @@ class PulseAudioGateway:
         if not isinstance(default, str) or not default:
             raise AudioError("No active audio output is available")
         hardware = self._hardware_sink(default)
+        if not self._hardware_sink_is_hdmi(hardware):
+            hdmi = self._preferred_hdmi_hardware_sink(hdmi_mode)
+            if hdmi is None:
+                raise AudioError("No HDMI audio output is available")
+            hardware = hdmi
         promoted = self._promote_hdmi(hardware, hdmi_mode)
         sink_name = promoted or hardware
         if hdmi_mode is HdmiAudioMode.SURROUND:
@@ -645,6 +655,44 @@ class PulseAudioGateway:
             self._run("set-sink-formats", sink_name, _PASSTHROUGH_FORMATS)
         except AudioError:
             return
+
+    def _hardware_sink_is_hdmi(self, sink_name: str) -> bool:
+        """Return whether *sink_name* is an HDMI (or PiDeck HDMI remap) output."""
+        if self._is_pideck_remap_name(sink_name):
+            return True
+        if "hdmi" in sink_name.lower():
+            return True
+        sinks = self._load_json("list", "sinks")
+        if not isinstance(sinks, list):
+            return False
+        for sink in sinks:
+            if isinstance(sink, dict) and sink.get("name") == sink_name:
+                return self._sink_is_hdmi(sink)
+        return False
+
+    def _preferred_hdmi_hardware_sink(self, hdmi_mode: HdmiAudioMode) -> str | None:
+        """Pick a live HDMI sink, preferring surround or stereo for *hdmi_mode*."""
+        sinks = self._load_json("list", "sinks")
+        if not isinstance(sinks, list):
+            raise AudioError("The audio service returned invalid data")
+        prefer_surround = hdmi_mode is HdmiAudioMode.SURROUND
+        candidates: list[tuple[int, str]] = []
+        for sink in sinks:
+            if not self._sink_is_hdmi(sink) or not isinstance(sink, dict):
+                continue
+            name = sink.get("name")
+            if not isinstance(name, str) or not name or self._is_pideck_remap_name(name):
+                continue
+            lower = name.lower()
+            if prefer_surround:
+                score = 0 if "surround" in lower and "surround71" not in lower else 1
+            else:
+                score = 0 if "stereo" in lower and "surround" not in lower else 1
+            candidates.append((score, name))
+        if not candidates:
+            return None
+        candidates.sort()
+        return candidates[0][1]
 
     @staticmethod
     def _sink_is_hdmi(sink: object) -> bool:

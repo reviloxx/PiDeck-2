@@ -4,6 +4,11 @@ Each `## vMAJOR.MINOR.PATCH` section is published as the GitHub release notes
 for that tag and shown in PiDeck under **Settings > About** when the update is
 available. Write for people using PiDeck on a TV; keep it short.
 
+## v0.6.62
+
+- Fixed: HDMI audio no longer sticks on the motherboard S/PDIF output after a
+  mode flap; surround restore switches back to HDMI first.
+
 ## v0.6.61
 
 - Changed: Kodi shows the v22-style splash again during startup instead of a

@@ -511,6 +511,83 @@ def test_ensure_hdmi_surround_promotes_stereo_default(monkeypatch) -> None:
     assert ["pactl", "set-default-sink", "alsa_output.pci-hdmi.hdmi-surround"] in commands
 
 
+def test_ensure_hdmi_surround_ignores_motherboard_spdif(monkeypatch) -> None:
+    """ensure_hdmi ignores motherboard S/PDIF and switches to HDMI 5.1."""
+    commands: list[list[str]] = []
+    sinks = [
+        {
+            "name": "alsa_output.pci-0000_00_1f.3.iec958-stereo",
+            "description": "Internes Audio Digital Stereo (IEC958)",
+            "volume": {"a": {"value": 65536}},
+            "properties": {
+                "alsa.card": "0",
+                "device.profile.name": "output:iec958-stereo",
+            },
+        },
+        {
+            "name": "alsa_output.pci-0000_01_00.1.hdmi-surround",
+            "description": "GP108 Digital Surround 5.1 (HDMI)",
+            "volume": {"a": {"value": 65536}},
+            "properties": {
+                "alsa.card": "1",
+                "device.profile.name": "output:hdmi-surround",
+            },
+        },
+    ]
+    cards = [
+        {
+            "index": 0,
+            "name": "alsa_card.pci-0000_00_1f.3",
+            "active_profile": "output:iec958-stereo",
+            "profiles": {
+                "output:iec958-stereo": {"description": "Digital Stereo (IEC958)"},
+            },
+        },
+        {
+            "index": 1,
+            "name": "alsa_card.pci-0000_01_00.1",
+            "active_profile": "output:hdmi-surround",
+            "profiles": {
+                "output:hdmi-stereo": {"description": "Digital Stereo (HDMI)"},
+                "output:hdmi-surround": {"description": "Digital Surround 5.1 (HDMI)"},
+            },
+        },
+    ]
+
+    def run(command, **kwargs):
+        commands.append(command)
+        key = tuple(command[1:])
+        if key == ("--format=json", "info"):
+            return subprocess.CompletedProcess(
+                command,
+                0,
+                json.dumps({"default_sink_name": "alsa_output.pci-0000_00_1f.3.iec958-stereo"}),
+                "",
+            )
+        if key == ("--format=json", "list", "sinks"):
+            return subprocess.CompletedProcess(command, 0, json.dumps(sinks), "")
+        if key == ("--format=json", "list", "cards"):
+            return subprocess.CompletedProcess(command, 0, json.dumps(cards), "")
+        if key == ("--format=json", "list", "modules"):
+            return subprocess.CompletedProcess(command, 0, "[]", "")
+        if key[0] == "set-sink-channel-map":
+            return subprocess.CompletedProcess(command, 0, "", "")
+        if key == ("set-default-sink", "alsa_output.pci-0000_01_00.1.hdmi-surround"):
+            return subprocess.CompletedProcess(command, 0, "", "")
+        if key[0] == "load-module":
+            return subprocess.CompletedProcess(command, 0, "42", "")
+        raise AssertionError(command)
+
+    monkeypatch.setattr("pideck.infrastructure.system_audio.subprocess.run", run)
+    PulseAudioGateway().ensure_hdmi(hdmi_mode=HdmiAudioMode.SURROUND)
+    assert ["pactl", "set-default-sink", "alsa_output.pci-0000_00_1f.3.iec958-stereo"] not in commands
+    assert any(
+        command[:2] == ["pactl", "set-default-sink"]
+        and "hdmi" in command[-1]
+        for command in commands
+    )
+
+
 def test_apply_preferences_uses_saved_output(monkeypatch) -> None:
     """apply_preferences selects the saved sink and promotes for Surround."""
     commands: list[list[str]] = []
