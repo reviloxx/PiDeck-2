@@ -59,7 +59,7 @@ def test_launcher_not_stuck_when_chrome_client_present() -> None:
         }
     )
     assert foreign_app_clients_present(run=run) is True
-    assert launcher_appears_stuck(run=run) is False
+    assert launcher_appears_stuck(run=run, drm_kodi_active=lambda: False) is False
 
 
 def test_launcher_stuck_when_unmapped_and_no_clients() -> None:
@@ -69,7 +69,18 @@ def test_launcher_stuck_when_unmapped_and_no_clients() -> None:
             ("wmctrl", "-lx"): "",
         }
     )
-    assert launcher_appears_stuck(run=run) is True
+    assert launcher_appears_stuck(run=run, drm_kodi_active=lambda: False) is True
+
+
+def test_launcher_not_stuck_during_drm_kodi_seat() -> None:
+    """DRM Kodi has no X11 window; the VT state file must keep the UI alive."""
+    run = _FakeRun(
+        {
+            ("xprop", "-root", "_NET_CLIENT_LIST"): "_NET_CLIENT_LIST(WINDOW): window id # \n",
+            ("wmctrl", "-lx"): "",
+        }
+    )
+    assert launcher_appears_stuck(run=run, drm_kodi_active=lambda: True) is False
 
 
 def test_launcher_not_stuck_when_pideck_viewable() -> None:
@@ -86,7 +97,7 @@ def test_launcher_not_stuck_when_pideck_viewable() -> None:
         }
     )
     assert window_is_viewable(0x600007, run=run) is True
-    assert launcher_appears_stuck(run=run) is False
+    assert launcher_appears_stuck(run=run, drm_kodi_active=lambda: False) is False
 
 
 def test_watch_launcher_health_requires_consecutive_strikes(

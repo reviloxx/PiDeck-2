@@ -166,11 +166,27 @@ def foreign_app_clients_present(
     return False
 
 
+def drm_kodi_seat_active(
+    *,
+    state_path: str | os.PathLike[str] | None = None,
+) -> bool:
+    """True when Pi DRM/GBM Kodi published its VT state file.
+
+    That session has no X11 window, so the usual EWMH stuck probe would falsely
+    restart the UI worker while Kodi owns another VT.
+    """
+    path = os.fspath(state_path) if state_path is not None else "/run/user/1000/pideck-kodi-drm.vt"
+    return os.path.isfile(path)
+
+
 def launcher_appears_stuck(
     *,
     run: Callable[..., subprocess.CompletedProcess[str]] | None = None,
+    drm_kodi_active: Callable[[], bool] | None = None,
 ) -> bool:
     """True when PiDeck is hidden and no other app window owns the session."""
+    if (drm_kodi_active or drm_kodi_seat_active)():
+        return False
     runner = run or subprocess.run
     clients = list_client_window_ids(run=runner)
     if foreign_app_clients_present(clients, run=runner):

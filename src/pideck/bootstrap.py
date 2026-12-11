@@ -866,7 +866,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
         )
 
     def drm_kodi_session_active() -> bool:
-        """True while Pi DRM Kodi owns the seat (no X11 overlay can cover it)."""
+        """True while a Pi DRM/GBM Kodi session is starting or running."""
         snapshot = session_service.snapshot
         application = snapshot.application
         return (
@@ -886,10 +886,14 @@ def main(arguments: Sequence[str] | None = None) -> int:
         pauses_compositor=pauses_session_compositor,
         skips_visibility=skips_x11_visibility,
     )
+    def use_uinput_for_session() -> bool:
+        """Inject via uinput only while DRM Kodi is on-screen (not the overlay)."""
+        return drm_kodi_session_active() and not session_overlay_visible()
+
     key_injector = SwitchingKeyInjector(
         X11KeyInjector(),
         UinputKeyInjector(),
-        use_uinput=drm_kodi_session_active,
+        use_uinput=use_uinput_for_session,
     )
     input_forwarding = InputForwardingService(key_injector)
 
@@ -986,8 +990,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
     def toggle_session_overlay() -> None:
         """Open or dismiss the overlay while an application session is active.
 
-        DRM Kodi runs on another VT, so the X11 overlay cannot be shown; Exit /
-        Home stop Kodi and return to the launcher instead.
+        DRM/GBM Kodi has no X11 surface for the overlay; Exit / Home / Super
+        stop Kodi and return to the launcher instead.
         """
         if not session_active():
             return

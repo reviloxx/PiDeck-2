@@ -7,6 +7,8 @@ from pideck.application.session import ApplicationSessionService, SessionState
 from pideck.domain.configuration import ApplicationDefinition
 from pideck.infrastructure.kodi_drm import (
     apply_kodi_launch_command,
+    drm_kodi_session_state_present,
+    kodi_drm_state_path,
     kodi_drm_wrapper_available,
 )
 from tests.test_application_session import FakeSupervisor, FakeVisibilityDetector, RecordingObserver
@@ -74,3 +76,16 @@ def test_session_skips_visibility_for_drm_kodi() -> None:
     assert observer.visible_applications == ["kodi"]
     assert detector.watches == {}
     service.close()
+
+
+def test_drm_kodi_session_state_present(tmp_path: Path) -> None:
+    """The VT state file marks an active DRM Kodi seat for health checks."""
+    state = tmp_path / "pideck-kodi-drm.vt"
+    assert not drm_kodi_session_state_present(state_path=state)
+    state.write_text("orig=1\napp=3\n", encoding="utf-8")
+    assert drm_kodi_session_state_present(state_path=state)
+
+
+def test_kodi_drm_state_path_is_uid1000_runtime() -> None:
+    """State is always under the appliance UID 1000 runtime directory."""
+    assert kodi_drm_state_path() == Path("/run/user/1000/pideck-kodi-drm.vt")

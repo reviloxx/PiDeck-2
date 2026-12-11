@@ -38,15 +38,18 @@ PiDeck holds the adapter.
 4K HEVC (including Dolby Vision bitstreams) needs DRM PRIME on the Pi 5. That
 path does not work under the X11/Openbox seat, so PiDeck launches Kodi through
 `/usr/lib/pideck/pideck-kodi-drm`: a `sudo`-allowed helper
-(`/usr/lib/pideck/pideck-vt-run`) runs `kodi --standalone` on a free VT with
-`DISPLAY` unset, then switches back when Kodi exits. X on vt1 stays alive;
-picom is paused for the session. CEC stays with PiDeck and is forwarded via
-`/dev/uinput`; Exit / Home stops Kodi instead of opening the X11 session
-overlay. The helpers, sudoers drop-in, and `kbd` package are image (or host-
-overlay) pieces — an application-only update on an older image without them
-falls back to X11 Kodi. After return, picom prefers EGL (`picom-pi.conf`); if
-DRI3 cannot rebind, PiDeck falls back to xrender so the home screen is still
-composited.
+(`/usr/lib/pideck/pideck-vt-run`) runs `kodi.bin --standalone` on a free VT
+with `DISPLAY` unset, then switches back when Kodi exits. X on vt1 stays
+alive; picom is paused for the session. CEC stays with PiDeck and is
+forwarded via `/dev/uinput`. The X11 session overlay cannot cover that VT, so
+Exit / Home / Super stop Kodi and return to the launcher instead. Quitting
+from Kodi's own menu also returns to the X VT. The launcher health watcher
+treats the DRM Kodi state file as an active session so it does not restart
+the UI while Kodi owns the other VT. The helpers, sudoers drop-in, and `kbd`
+package are image (or host-overlay) pieces — an application-only update on an
+older image without them falls back to X11 Kodi. After return, picom prefers
+EGL (`picom-pi.conf`); if DRI3 cannot rebind, PiDeck falls back to xrender so
+the home screen is still composited.
 
 The libCEC Linux backend uses `/dev/cec0`, so check which HDMI connector maps
 to that device and that the local user can access it. Check Input status, the

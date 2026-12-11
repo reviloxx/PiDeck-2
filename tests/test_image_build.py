@@ -168,6 +168,7 @@ def test_image_configuration_and_assets(tmp_path: Path) -> None:
     run_script = (STAGE / "00-pideck" / "01-run.sh").read_text()
     assert "smbd.service" in run_script and "wsdd2.service" in run_script
     assert "pideck-kodi-drm" in run_script and "pideck-vt-run" in run_script
+    assert "pideck-vt-focus" not in run_script
     assert "var/lib/pideck/samba" in run_script
     assert "cec" in config.input.enabled_sources
 

@@ -1,6 +1,8 @@
 #!/bin/sh
 # User-facing Kodi launcher for Raspberry Pi DRM/GBM sessions.
 # PiDeck starts this instead of bare `kodi` so playback can use DRM PRIME.
+# Invoke kodi.bin directly: the /usr/bin/kodi wrapper backgrounds the binary
+# and can make openvt -w return early, orphaning GBM Kodi on another VT.
 set -eu
 
 VT_RUN=/usr/lib/pideck/pideck-vt-run
@@ -9,9 +11,23 @@ if [ ! -x "$VT_RUN" ]; then
   exit 1
 fi
 
-KODI=$(command -v kodi) || {
-  echo "pideck-kodi-drm: kodi not found in PATH" >&2
-  exit 1
-}
+KODI_BIN=""
+for candidate in \
+  /usr/lib/aarch64-linux-gnu/kodi/kodi.bin \
+  /usr/lib/x86_64-linux-gnu/kodi/kodi.bin \
+  /usr/lib/kodi/kodi.bin
+do
+  if [ -x "$candidate" ]; then
+    KODI_BIN=$candidate
+    break
+  fi
+done
+if [ -z "$KODI_BIN" ]; then
+  # Fall back to resolving through PATH (may be the wrapper).
+  KODI_BIN=$(command -v kodi) || {
+    echo "pideck-kodi-drm: kodi not found" >&2
+    exit 1
+  }
+fi
 
-exec sudo -n "$VT_RUN" -- "$KODI" --standalone
+exec sudo -n "$VT_RUN" -- "$KODI_BIN" --standalone

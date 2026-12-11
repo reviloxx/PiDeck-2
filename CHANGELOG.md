@@ -4,6 +4,12 @@ Each `## vMAJOR.MINOR.PATCH` section is published as the GitHub release notes
 for that tag and shown in PiDeck under **Settings > About** when the update is
 available. Write for people using PiDeck on a TV; keep it short.
 
+## v0.6.67
+
+- Fixed: Pi DRM Kodi exits cleanly back to the launcher (launch ``kodi.bin``
+  directly, wait until it stops, restore tty1). The UI health watcher no
+  longer restarts PiDeck while that session is running.
+
 ## v0.6.66
 
 - Changed: x86 images arm magic-packet Wake-on-LAN on wired Ethernet

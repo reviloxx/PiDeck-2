@@ -26,6 +26,11 @@ def running_on_raspberry_pi() -> bool:
     return False
 
 
+def kodi_drm_state_path() -> Path:
+    """Return the runtime state file written by ``pideck-vt-run``."""
+    return Path("/run/user/1000/pideck-kodi-drm.vt")
+
+
 def kodi_drm_wrapper_available(
     *,
     wrapper: Path | None = None,
@@ -35,6 +40,12 @@ def kodi_drm_wrapper_available(
     target = _WRAPPER if wrapper is None else wrapper
     on_pi = running_on_raspberry_pi() if raspberry_pi is None else raspberry_pi
     return on_pi and target.is_file()
+
+
+def drm_kodi_session_state_present(*, state_path: Path | None = None) -> bool:
+    """Return whether DRM Kodi published launcher/app VT numbers."""
+    path = kodi_drm_state_path() if state_path is None else state_path
+    return path.is_file()
 
 
 def apply_kodi_launch_command(

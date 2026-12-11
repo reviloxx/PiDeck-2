@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run a DRM/GBM command on a free VT, then restore the caller's VT.
+# Run DRM/GBM Kodi on a free VT, then restore the caller's VT.
 # Invoked as root via sudo from pideck-kodi-drm (UID 1000 NOPASSWD).
 set -euo pipefail
 
@@ -29,8 +29,12 @@ user_entry=$(getent passwd 1000) || {
   echo "pideck-vt-run: UID 1000 not found" >&2
   exit 4
 }
-IFS=: read -r user_name _ _ _ _ user_home _ <<<"$user_entry"
-runtime_dir="${XDG_RUNTIME_DIR:-/run/user/1000}"
+IFS=: read -r user_name _ user_uid _ _ user_home _ <<<"$user_entry"
+# Always the appliance session runtime — do not inherit root's XDG_RUNTIME_DIR
+# from sudo, or the overlay state file lands under /run/user/0.
+runtime_dir="/run/user/${user_uid}"
+state_file="${runtime_dir}/pideck-kodi-drm.vt"
+log_file="${runtime_dir}/pideck-kodi-drm.log"
 
 orig_vt=$(fgconsole 2>/dev/null || true)
 if [[ -z "${orig_vt}" && -r /sys/class/tty/tty0/active ]]; then
@@ -46,7 +50,7 @@ stop_child() {
   if [[ -n "${child_pid}" ]] && kill -0 "${child_pid}" 2>/dev/null; then
     kill -TERM "${child_pid}" 2>/dev/null || true
     for _ in 1 2 3 4 5 6; do
-      kill -0 "${child_pid}" 2>/dev/null || return 0
+      kill -0 "${child_pid}" 2>/dev/null || break
       sleep 0.5
     done
     kill -KILL "${child_pid}" 2>/dev/null || true
@@ -54,18 +58,38 @@ stop_child() {
   # openvt may place kodi outside our wait tree; clear by user+name.
   pkill -TERM -u "${user_name}" -x kodi.bin 2>/dev/null || true
   pkill -TERM -u "${user_name}" -x kodi 2>/dev/null || true
+  for _ in 1 2 3 4; do
+    pgrep -u "${user_name}" -x kodi.bin >/dev/null 2>&1 || break
+    sleep 0.5
+  done
+  pkill -KILL -u "${user_name}" -x kodi.bin 2>/dev/null || true
+  pkill -KILL -u "${user_name}" -x kodi 2>/dev/null || true
 }
 
 restore_vt() {
   stop_child
-  chvt "${orig_vt}" 2>/dev/null || true
+  rm -f "${state_file}"
+  # Prefer the launcher VT even if DRM teardown is slow.
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    if chvt "${orig_vt}" 2>/dev/null; then
+      active=$(fgconsole 2>/dev/null || true)
+      if [[ "${active}" == "${orig_vt}" ]]; then
+        break
+      fi
+    fi
+    sleep 0.2
+  done
 }
 
 trap restore_vt EXIT
 trap 'exit 143' INT TERM HUP
 
-# -s switches to the new VT; -w waits for the command; leave X on vt1 alive.
-# Keep the user session bus / Pulse sockets so audio still works off the X VT.
+: >"${log_file}"
+chown "${user_name}:${user_name}" "${log_file}" 2>/dev/null || true
+chmod 644 "${log_file}" 2>/dev/null || true
+
+# Foreground openvt so we cannot return before Kodi finishes. Log to a file so
+# the DRM VT never shows a text console full of Kodi/wrapper errors.
 openvt -s -w -- runuser -u "${user_name}" -- env -i \
   HOME="${user_home}" \
   USER="${user_name}" \
@@ -73,8 +97,36 @@ openvt -s -w -- runuser -u "${user_name}" -- env -i \
   PATH="/usr/local/bin:/usr/bin:/bin" \
   XDG_RUNTIME_DIR="${runtime_dir}" \
   DBUS_SESSION_BUS_ADDRESS="unix:path=${runtime_dir}/bus" \
-  "$@" &
+  "$@" >>"${log_file}" 2>&1 &
 child_pid=$!
-wait "${child_pid}"
-status=$?
+
+# Record both VTs so PiDeck knows a DRM Kodi seat is active.
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  app_vt=$(fgconsole 2>/dev/null || true)
+  if [[ -n "${app_vt}" && "${app_vt}" != "${orig_vt}" ]]; then
+    break
+  fi
+  sleep 0.1
+done
+if [[ -z "${app_vt:-}" || "${app_vt}" == "${orig_vt}" ]]; then
+  app_vt=$(fgconsole 2>/dev/null || printf '%s' "${orig_vt}")
+fi
+printf 'orig=%s\napp=%s\n' "${orig_vt}" "${app_vt}" >"${state_file}"
+chown "${user_name}:${user_name}" "${state_file}" 2>/dev/null || true
+chmod 644 "${state_file}" 2>/dev/null || true
+
+# Also wait for kodi.bin itself: openvt/runuser can return while the binary
+# still owns the DRM seat if the wrapper exits early.
+wait "${child_pid}" || true
+status=0
+for _ in $(seq 1 600); do
+  if ! pgrep -u "${user_name}" -x kodi.bin >/dev/null 2>&1; then
+    break
+  fi
+  sleep 0.5
+done
+if pgrep -u "${user_name}" -x kodi.bin >/dev/null 2>&1; then
+  stop_child
+  status=143
+fi
 exit "${status}"
