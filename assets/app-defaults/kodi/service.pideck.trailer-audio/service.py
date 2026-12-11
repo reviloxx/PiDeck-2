@@ -32,10 +32,14 @@ _INFO_LABELS = (
 )
 # ~10s of post-OnPlay polling; trailers often resolve the real path after AV start.
 _PENDING_CHECKS = 200
-_SERVICE_VERSION = "1.4.0"
+_SERVICE_VERSION = "1.5.0"
 # Ignore early buffering; then abort if playback time stops advancing.
 _STALL_GRACE_S = 20.0
 _STALL_ABORT_S = 5.0
+# Keep HDMI stereo after a trailer so the next trailer does not open Fixed 5.1
+# on surround and wedge Pulse (race with profile switch).
+_RESTORE_HOLD_MS = 120000
+_RESTORE_QUICK_MS = 400
 
 
 def _log(msg: str, level=xbmc.LOGINFO) -> None:
@@ -185,6 +189,20 @@ def _is_stereo_sink(sink: str) -> bool:
     return "hdmi-stereo" in name and "surround" not in name
 
 
+def _current_default_sink() -> str:
+    try:
+        out = subprocess.check_output(
+            ["pactl", "get-default-sink"],
+            env=_env(),
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=3,
+        )
+        return (out or "").strip()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 class TrailerAudioService(xbmc.Monitor):
     def __init__(self):
         super().__init__()
@@ -195,6 +213,7 @@ class TrailerAudioService(xbmc.Monitor):
         self._play_started_at = 0.0
         self._last_player_time = -1.0
         self._stall_since = 0.0
+        self._needs_ae_reopen = False
         self._restore_mode = self._detect_restore_mode()
 
     @staticmethod
@@ -214,10 +233,45 @@ class TrailerAudioService(xbmc.Monitor):
         blob = f"{completed.stdout or ''}{completed.stderr or ''}".lower()
         return "restore" if "restore" in blob else "surround"
 
-    def _enter_stereo(self, path: str) -> None:
-        self._restore_after = 0.0
-        if self._trailer_active:
+    def _reopen_audio(self) -> None:
+        """Force Kodi ActiveAE off the old surround sink after a Pulse profile switch."""
+        suspend = getattr(xbmc, "audioSuspend", None)
+        resume = getattr(xbmc, "audioResume", None)
+        if callable(suspend) and callable(resume):
+            try:
+                suspend()
+                xbmc.sleep(250)
+                resume()
+                _log("reopened audio via audioSuspend/Resume")
+                return
+            except Exception as exc:  # noqa: BLE001
+                _log(f"audioSuspend/Resume failed: {exc}", xbmc.LOGWARNING)
+        players = _jsonrpc("Player.GetActivePlayers").get("result") or []
+        for player in players:
+            pid = player.get("playerid")
+            if pid is None:
+                continue
+            _jsonrpc("Player.PlayPause", {"playerid": pid, "play": False})
+            xbmc.sleep(250)
+            _jsonrpc("Player.PlayPause", {"playerid": pid, "play": True})
+            _log(f"reopened audio via PlayPause on player {pid}")
             return
+        _log("no active player to reopen audio on", xbmc.LOGWARNING)
+
+    def _enter_stereo(self, path: str) -> None:
+        # Cancel any deferred surround restore — next trailer must stay on stereo.
+        self._restore_after = 0.0
+        if self._trailer_active and _is_stereo_sink(_current_default_sink()):
+            _log(f"stay on trailer stereo ({path})")
+            self._play_started_at = time.monotonic()
+            self._last_player_time = -1.0
+            self._stall_since = 0.0
+            self._needs_ae_reopen = False
+            return
+        if self._trailer_active:
+            _log(f"trailer flag set but sink not stereo; re-applying ({path})", xbmc.LOGWARNING)
+
+        already_stereo = _is_stereo_sink(_current_default_sink())
         _log(f"YouTube/trailer start ({path}) → stereo")
         sink = _set_hdmi_mode("stereo")
         if not _is_stereo_sink(sink):
@@ -229,6 +283,12 @@ class TrailerAudioService(xbmc.Monitor):
         self._play_started_at = time.monotonic()
         self._last_player_time = -1.0
         self._stall_since = 0.0
+        switched = _is_stereo_sink(sink) and not already_stereo
+        self._needs_ae_reopen = switched
+        # If Kodi already opened Fixed 5.1 on surround, reopen AE on the new sink.
+        if switched and xbmc.Player().isPlaying():
+            self._reopen_audio()
+            self._needs_ae_reopen = False
 
     def _abort_broken_playback(self, reason: str) -> None:
         _log(f"abort broken trailer ({reason})", xbmc.LOGWARNING)
@@ -242,7 +302,7 @@ class TrailerAudioService(xbmc.Monitor):
             )
         except Exception:  # noqa: BLE001
             pass
-        self._schedule_restore(reason)
+        self._schedule_restore(reason, delay_ms=_RESTORE_QUICK_MS)
 
     def _check_stall(self) -> None:
         if not self._trailer_active or self._restore_after > 0:
@@ -267,9 +327,15 @@ class TrailerAudioService(xbmc.Monitor):
         if time.monotonic() - self._stall_since >= _STALL_ABORT_S:
             self._abort_broken_playback("stalled")
 
-    def _schedule_restore(self, reason: str, delay_ms: int = 800) -> None:
+    def _schedule_restore(self, reason: str, delay_ms: int | None = None) -> None:
         if not self._trailer_active and self._restore_after <= 0:
             return
+        if delay_ms is None:
+            delay_ms = (
+                _RESTORE_QUICK_MS
+                if reason in {"non-youtube", "stalled", "shutdown"}
+                else _RESTORE_HOLD_MS
+            )
         # Keep trailer_active true until restore succeeds so we don't miss it.
         self._trailer_active = True
         self._restore_after = time.monotonic() + (delay_ms / 1000.0)
@@ -311,12 +377,14 @@ class TrailerAudioService(xbmc.Monitor):
         # Only leave trailer mode for a definite non-YouTube file.
         concrete = next((path for path in paths if path), "")
         if concrete and not _is_youtube_path(concrete):
-            self._schedule_restore("non-youtube")
+            self._schedule_restore("non-youtube", delay_ms=_RESTORE_QUICK_MS)
 
     def onNotification(self, sender, method, data):  # noqa: N802
         method = method or ""
         try:
             if method.endswith("Player.OnPlay") or method == "Player.OnPlay":
+                # Cancel deferred restore immediately so back-to-back trailers
+                # never flip HDMI to surround between plays.
                 self._restore_after = 0.0
                 hint = _path_from_notify_data(data)
                 self._pending_checks = _PENDING_CHECKS
@@ -328,6 +396,16 @@ class TrailerAudioService(xbmc.Monitor):
                     self._pending_checks = 40
                 _log(f"OnAVStart hint={hint!r}")
                 self._evaluate_playing(hint)
+                # AV start is when ActiveAE locks the sink — reopen if we just switched.
+                if self._trailer_active and xbmc.Player().isPlaying():
+                    if not _is_stereo_sink(_current_default_sink()):
+                        sink = _set_hdmi_mode("stereo")
+                        if _is_stereo_sink(sink):
+                            self._reopen_audio()
+                            self._needs_ae_reopen = False
+                    elif self._needs_ae_reopen:
+                        self._reopen_audio()
+                        self._needs_ae_reopen = False
             elif (
                 method.endswith("Player.OnStop")
                 or method == "Player.OnStop"
