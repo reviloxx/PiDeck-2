@@ -4,6 +4,12 @@ Each `## vMAJOR.MINOR.PATCH` section is published as the GitHub release notes
 for that tag and shown in PiDeck under **Settings > About** when the update is
 available. Write for people using PiDeck on a TV; keep it short.
 
+## v0.6.59
+
+- Fixed: Kodi YouTube trailers no longer stall with HTTP 403 / garbled
+  audio after ~a minute; ANDROID adaptive streams are skipped and a
+  stalled trailer is stopped with surround restored.
+
 ## v0.6.58
 
 - Changed: Kodi opens without a startup splash screen. The custom splash from

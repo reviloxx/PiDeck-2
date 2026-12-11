@@ -1,3 +1,3 @@
 """PiDeck application package."""
 
-__version__ = "0.6.58"
+__version__ = "0.6.59"

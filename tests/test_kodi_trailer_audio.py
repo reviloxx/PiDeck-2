@@ -38,7 +38,7 @@ def test_overwrites_managed_addon_files(tmp_path: Path) -> None:
 
     configure_kodi_trailer_audio(home=tmp_path, seed=SEED)
 
-    assert 'version="1.3.0"' in (addon / "addon.xml").read_text(encoding="utf-8")
+    assert 'version="1.4.0"' in (addon / "addon.xml").read_text(encoding="utf-8")
     assert (other / "addon.xml").read_text(encoding="utf-8") == "<addon id='youtube' />\n"
 
 

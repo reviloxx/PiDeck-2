@@ -32,7 +32,10 @@ _INFO_LABELS = (
 )
 # ~10s of post-OnPlay polling; trailers often resolve the real path after AV start.
 _PENDING_CHECKS = 200
-_SERVICE_VERSION = "1.3.0"
+_SERVICE_VERSION = "1.4.0"
+# Ignore early buffering; then abort if playback time stops advancing.
+_STALL_GRACE_S = 20.0
+_STALL_ABORT_S = 5.0
 
 
 def _log(msg: str, level=xbmc.LOGINFO) -> None:
@@ -189,6 +192,9 @@ class TrailerAudioService(xbmc.Monitor):
         self._pending_checks = 0
         self._restore_after = 0.0  # monotonic deadline; 0 = none
         self._play_poll = 0
+        self._play_started_at = 0.0
+        self._last_player_time = -1.0
+        self._stall_since = 0.0
         self._restore_mode = self._detect_restore_mode()
 
     @staticmethod
@@ -220,6 +226,46 @@ class TrailerAudioService(xbmc.Monitor):
             sink = _set_hdmi_mode("stereo")
         self._trailer_active = True
         self._pending_checks = 0
+        self._play_started_at = time.monotonic()
+        self._last_player_time = -1.0
+        self._stall_since = 0.0
+
+    def _abort_broken_playback(self, reason: str) -> None:
+        _log(f"abort broken trailer ({reason})", xbmc.LOGWARNING)
+        try:
+            xbmc.Player().stop()
+        except Exception as exc:  # noqa: BLE001
+            _log(f"Player.stop failed: {exc}", xbmc.LOGERROR)
+        try:
+            xbmc.executebuiltin(
+                "Notification(PiDeck,Trailer playback failed — stream blocked,5000)"
+            )
+        except Exception:  # noqa: BLE001
+            pass
+        self._schedule_restore(reason)
+
+    def _check_stall(self) -> None:
+        if not self._trailer_active or self._restore_after > 0:
+            return
+        player = xbmc.Player()
+        if not player.isPlaying():
+            self._stall_since = 0.0
+            return
+        if time.monotonic() - self._play_started_at < _STALL_GRACE_S:
+            return
+        try:
+            current = float(player.getTime())
+        except Exception:  # noqa: BLE001
+            return
+        if current > self._last_player_time + 0.05:
+            self._last_player_time = current
+            self._stall_since = 0.0
+            return
+        if self._stall_since <= 0:
+            self._stall_since = time.monotonic()
+            return
+        if time.monotonic() - self._stall_since >= _STALL_ABORT_S:
+            self._abort_broken_playback("stalled")
 
     def _schedule_restore(self, reason: str, delay_ms: int = 800) -> None:
         if not self._trailer_active and self._restore_after <= 0:
@@ -312,6 +358,8 @@ class TrailerAudioService(xbmc.Monitor):
                     and xbmc.Player().isPlaying()
                 ):
                     self._evaluate_playing()
+                if self._trailer_active and self._play_poll % 10 == 0:
+                    self._check_stall()
                 if self._restore_after > 0 and time.monotonic() >= self._restore_after:
                     self._restore_now("scheduled")
                 elif self._trailer_active and self._restore_after <= 0 and not xbmc.Player().isPlaying():
