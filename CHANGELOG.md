@@ -4,6 +4,12 @@ Each `## vMAJOR.MINOR.PATCH` section is published as the GitHub release notes
 for that tag and shown in PiDeck under **Settings > About** when the update is
 available. Write for people using PiDeck on a TV; keep it short.
 
+## v0.6.69
+
+- Changed: Kodi stereo trailers stay on HDMI surround via Fixed 5.1 with stereo
+  upmix (no more switching the card to ``hdmi-stereo``). OTA removes the
+  retired ``service.pideck.trailer-audio`` addon.
+
 ## v0.6.68
 
 - Fixed: Kodi library trailers switch HDMI to stereo and restore surround when

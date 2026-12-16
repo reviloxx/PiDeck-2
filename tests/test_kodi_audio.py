@@ -13,6 +13,7 @@ def test_surround_mode_sets_51_pcm(tmp_path: Path) -> None:
     assert '<setting id="audiooutput.audiodevice">PULSE:Default</setting>' in text
     assert '<setting id="audiooutput.config">1</setting>' in text
     assert '<setting id="audiooutput.channels">8</setting>' in text
+    assert '<setting id="audiooutput.stereoupmix">true</setting>' in text
     assert '<setting id="audiooutput.passthrough">false</setting>' in text
 
 

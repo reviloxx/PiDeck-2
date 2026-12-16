@@ -18,6 +18,9 @@ _SURROUND_SETTINGS = {
     "audiooutput.config": "1",
     # Kodi Omega option value for 5.1 (1=2.0 … 8=5.1).
     "audiooutput.channels": "8",
+    # Stereo trailers/movies upmix into Fixed 5.1 so ActiveAE matches the
+    # surround Pulse sink (pideck.surround51 remix=no) without HDMI profile flips.
+    "audiooutput.stereoupmix": "true",
     "audiooutput.passthrough": "false",
     "audiooutput.ac3passthrough": "false",
     "audiooutput.dtspassthrough": "false",
