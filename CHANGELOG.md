@@ -4,7 +4,7 @@ Each `## vMAJOR.MINOR.PATCH` section is published as the GitHub release notes
 for that tag and shown in PiDeck under **Settings > About** when the update is
 available. Write for people using PiDeck on a TV; keep it short.
 
-## Unreleased
+## v0.6.70
 
 - New: **Settings > About > Return to version X** goes back to the version
   installed before, for example after a beta that does not work. Devices set up
