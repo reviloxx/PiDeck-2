@@ -3,6 +3,7 @@
 from dataclasses import replace
 from pathlib import Path
 
+import pytest
 import yaml
 
 from pideck.bootstrap import build_dependencies
@@ -135,3 +136,12 @@ def test_apply_shipped_themes_is_noop_without_manifest(tmp_path: Path) -> None:
     """Missing release themes leave the saved configuration unchanged."""
     configuration = YamlConfigurationParser().parse(configuration_document())
     assert apply_shipped_themes(configuration, tmp_path / "config") is configuration
+
+
+@pytest.mark.parametrize("path", ["config/pideck.yaml", "image/stage-pideck/00-pideck/files/pideck.yaml"])
+def test_seed_configurations_contain_the_shipped_themes(path: str) -> None:
+    """Both seed files must repeat assets/themes/themes.yaml, which replaces them at start."""
+    root = Path(__file__).resolve().parents[1]
+    shipped = yaml.safe_load((root / "assets/themes/themes.yaml").read_text(encoding="utf-8"))
+    seeded = yaml.safe_load((root / path).read_text(encoding="utf-8"))
+    assert seeded["themes"] == shipped["themes"]

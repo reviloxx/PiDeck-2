@@ -4,6 +4,25 @@ Each `## vMAJOR.MINOR.PATCH` section is published as the GitHub release notes
 for that tag and shown in PiDeck under **Settings > About** when the update is
 available. Write for people using PiDeck on a TV; keep it short.
 
+## Unreleased
+
+- New: **Settings > About > Return to version X** goes back to the version
+  installed before, for example after a beta that does not work. Devices set up
+  before this version need a one-time updater refresh first.
+- New: Larger home screen that fits itself to the TV, so text and tiles have
+  the same size on 720p, 1080p and 4K.
+- New: On-screen keyboard for Wi-Fi keys and Bluetooth PINs with symbols and a
+  show/hide button.
+- Changed: Consistent look for settings, dialogs and menus, a new font, softer
+  wallpapers and better readable selected entries.
+- Changed: The System page is grouped into devices, network, maintenance and
+  power.
+- Fixed: PiDeck explains when an app could not be started.
+- Fixed: The profile chooser works with the remote and gamepad.
+- Improved: Far less processor load on the home screen, especially with snow
+  and on 4K TVs, and no more pause when changing the theme.
+- Improved: Old PiDeck versions are removed automatically.
+
 ## v0.6.69
 
 - Changed: Kodi stereo trailers stay on HDMI surround via Fixed 5.1 with stereo

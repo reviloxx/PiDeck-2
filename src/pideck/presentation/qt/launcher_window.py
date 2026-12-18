@@ -21,7 +21,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QMainWindow,
     QPushButton,
-    QInputDialog,
     QSizePolicy,
     QVBoxLayout,
     QWidget,
@@ -34,6 +33,7 @@ from pideck.domain.configuration import ApplicationDefinition, ApplicationProfil
 from pideck.domain.snowflakes import DEFAULT_SNOWFLAKES
 from pideck.domain.theme import ThemeDefinition
 
+from .actions_dialog import ProfileDialog
 from .connected_inputs import ConnectedInputs, ConnectedInputsStrip
 from .clock_label import ClockLabel
 from .deferred import call_soon
@@ -158,7 +158,8 @@ class LauncherTile(QPushButton):
         if input_icon is not None:
             self._input_indicator.setPixmap(symbol_pixmap(input_icon, size, theme.colors["text"]))
         top.addWidget(self._input_indicator, 0, Qt.AlignmentFlag.AlignTop)
-        self._spinner = BusySpinner(size, self)
+        # The spinner scales itself; tiles may additionally be shrunk to fit.
+        self._spinner = BusySpinner(round(size / current_scale(self)), self)
         self._spinner.setObjectName("tile_spinner")
         self._spinner.set_color(theme.colors["primary"])
         self._spinner.set_running(False)
@@ -754,18 +755,16 @@ class LauncherWindow(QMainWindow):
         """Ask the user to choose an application profile."""
         if not profiles:
             return None
-        names = [profile.name for profile in profiles]
-        selected_name, accepted = QInputDialog.getItem(
-            self,
-            tr(self._language, "choose_profile"),
-            tr(self._language, "profile_label"),
-            names,
-            0,
-            False,
+        dialog = ProfileDialog(
+            tr(self._language, "choose_profile"), profiles, self._theme, self._language, self,
         )
-        if not accepted:
-            return None
-        return next(profile for profile in profiles if profile.name == selected_name)
+        self._dialog = dialog
+        try:
+            dialog.exec()
+            return dialog.selected
+        finally:
+            self._dialog = None
+            dialog.deleteLater()
 
     def confirm_application_replacement(self, application: ApplicationDefinition) -> bool:
         """Ask whether the running application should be stopped."""

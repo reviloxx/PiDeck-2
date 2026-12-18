@@ -11,7 +11,7 @@ import subprocess
 import sys
 import threading
 import time
-from typing import TYPE_CHECKING, Callable, Sequence
+from typing import TYPE_CHECKING, Callable, Protocol, Sequence
 
 from pideck.application.dependencies import ApplicationDependencies
 from pideck.application.power import shutdown, suspend
@@ -118,6 +118,18 @@ if TYPE_CHECKING:
     from pideck.presentation.qt.drives_window import DrivesWindow
 
 _LOGGER = logging.getLogger(__name__)
+
+
+class _InputDialog(Protocol):
+    """PiDeck window that receives remote and gamepad input while visible."""
+
+    def isVisible(self) -> bool:
+        """Return whether the window is shown."""
+        ...
+
+    def handle_input(self, event: InputEvent) -> None:
+        """Handle one input action."""
+        ...
 
 
 class _PicomSessionResource:
@@ -917,20 +929,22 @@ def main(arguments: Sequence[str] | None = None) -> int:
         """True when the session overlay is currently shown."""
         return session_overlay is not None and session_overlay.isVisible()
 
+    def topmost_dialog() -> _InputDialog | None:
+        """Return the visible PiDeck window that owns the input, innermost first."""
+        return next(
+            (
+                dialog for dialog in (
+                    bluetooth_window, display_window, timezone_window, audio_window, drives_window,
+                    system_info_window, cec_debug_window, network_window, settings_window,
+                )
+                if dialog is not None and dialog.isVisible()
+            ),
+            None,
+        )
+
     def pideck_dialog_visible() -> bool:
         """True when a settings or system dialog should receive remote input."""
-        return (
-            (bluetooth_window is not None and bluetooth_window.isVisible())
-            or (display_window is not None and display_window.isVisible())
-            or (timezone_window is not None and timezone_window.isVisible())
-            or (audio_window is not None and audio_window.isVisible())
-            or (drives_window is not None and drives_window.isVisible())
-            or (system_info_window is not None and system_info_window.isVisible())
-            or (cec_debug_window is not None and cec_debug_window.isVisible())
-            or (network_window is not None and network_window.isVisible())
-            or (settings_window is not None and settings_window.isVisible())
-            or window.has_open_dialog()
-        )
+        return topmost_dialog() is not None or window.has_open_dialog()
 
     def pideck_owns_focus() -> bool:
         """True when a PiDeck surface should receive input instead of the app.
@@ -1078,24 +1092,9 @@ def main(arguments: Sequence[str] | None = None) -> int:
             return
         if session_active() and forward_gamepad_to_application(event):
             return
-        if bluetooth_window is not None and bluetooth_window.isVisible():
-            bluetooth_window.handle_input(event)
-        elif display_window is not None and display_window.isVisible():
-            display_window.handle_input(event)
-        elif timezone_window is not None and timezone_window.isVisible():
-            timezone_window.handle_input(event)
-        elif audio_window is not None and audio_window.isVisible():
-            audio_window.handle_input(event)
-        elif drives_window is not None and drives_window.isVisible():
-            drives_window.handle_input(event)
-        elif system_info_window is not None and system_info_window.isVisible():
-            system_info_window.handle_input(event)
-        elif cec_debug_window is not None and cec_debug_window.isVisible():
-            cec_debug_window.handle_input(event)
-        elif network_window is not None and network_window.isVisible():
-            network_window.handle_input(event)
-        elif settings_window is not None and settings_window.isVisible():
-            settings_window.handle_input(event)
+        dialog = topmost_dialog()
+        if dialog is not None:
+            dialog.handle_input(event)
         elif window.has_open_dialog() or (
             session_service.snapshot.state is SessionState.IDLE and window.isVisible()
         ):

@@ -58,6 +58,8 @@ themes:
     family: Inter
     heading_size: 36
     body_size: 22
+    settings_body_size: 24
+    settings_heading_size: 34
   icons:
     settings: ../assets/icons/settings.svg
     power: ../assets/icons/power.svg
@@ -92,6 +94,8 @@ themes:
     family: Inter
     heading_size: 36
     body_size: 22
+    settings_body_size: 24
+    settings_heading_size: 34
   icons:
     settings: ../assets/icons/settings.svg
     power: ../assets/icons/power.svg
@@ -126,6 +130,8 @@ themes:
     family: Inter
     heading_size: 36
     body_size: 22
+    settings_body_size: 24
+    settings_heading_size: 34
   icons:
     settings: ../assets/icons/settings.svg
     power: ../assets/icons/power.svg
@@ -160,6 +166,8 @@ themes:
     family: Inter
     heading_size: 36
     body_size: 22
+    settings_body_size: 24
+    settings_heading_size: 34
   icons:
     settings: ../assets/icons/settings.svg
     power: ../assets/icons/power.svg
@@ -194,6 +202,8 @@ themes:
     family: Inter
     heading_size: 36
     body_size: 22
+    settings_body_size: 24
+    settings_heading_size: 34
   icons:
     settings: ../assets/icons/settings.svg
     power: ../assets/icons/power.svg

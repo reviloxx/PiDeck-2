@@ -132,8 +132,9 @@ def test_hdmi_mode_change_is_persisted(application: QApplication, tmp_path: Path
     assert bitstream >= 0
     window.mode.setCurrentIndex(bitstream)
     window._apply_mode(bitstream)
-    _wait(application, lambda: preferences.load().hdmi_mode is HdmiAudioMode.BITSTREAM)
-    assert audio.last_mode is HdmiAudioMode.BITSTREAM
+    # The worker saves the choice first and prepares the sink afterwards.
+    _wait(application, lambda: audio.last_mode is HdmiAudioMode.BITSTREAM)
+    assert preferences.load().hdmi_mode is HdmiAudioMode.BITSTREAM
     window.close()
     parent.close()
 

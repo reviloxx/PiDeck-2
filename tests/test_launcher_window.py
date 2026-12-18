@@ -7,13 +7,14 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QTimer, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton
 from PySide6.QtGui import QColor
 
 from pideck.application.launcher import LauncherController
 from pideck.application.ports.input import InputAction, InputEvent
+from pideck.domain.configuration import ApplicationProfile
 from pideck.infrastructure.config.parser import YamlConfigurationParser
 from pideck.infrastructure.config.defaults import DEFAULT_THEME
 from pideck.presentation.qt.launcher_window import LauncherWindow, calculate_tile_columns
@@ -618,4 +619,22 @@ def test_launch_failure_is_explained_and_dismissable(application: QApplication) 
     window._enforce_fullscreen()
     window.handle_input(InputEvent(InputAction.BACK, "gamepad"))
     assert window._dialog is None
+    window.close()
+
+
+def test_profile_chooser_is_usable_with_a_remote(application: QApplication) -> None:
+    """Remote input reaches the profile menu; Back cancels the launch."""
+    window = launcher_window(application)
+    profiles = (ApplicationProfile("tv", "TV"), ApplicationProfile("desk", "Desk"))
+
+    def press(*actions: InputAction) -> None:
+        for action in actions:
+            window.handle_input(InputEvent(action, "cec"))
+
+    QTimer.singleShot(50, lambda: press(InputAction.DOWN, InputAction.ACTIVATE))
+    assert window.choose_profile(profiles) is profiles[1]
+    QTimer.singleShot(50, lambda: press(InputAction.BACK))
+    assert window.choose_profile(profiles) is None
+    assert not window.has_open_dialog()
+    assert window.choose_profile(()) is None
     window.close()

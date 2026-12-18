@@ -9,11 +9,15 @@ Do not require VirtualBox for development or UI review.
 Use this ladder; do not boot VirtualBox for routine reviews:
 
 1. **Logic / regression** — `pytest` (offscreen Qt suite under `tests/`).
-2. **Visual / UX** — run the launcher on the host desktop (`PIDECK_IMAGE` unset):
+2. **Every screen at once** — [`scripts/ui-render.py`](scripts/ui-render.py)
+   renders all screens offscreen, without a display or device, for example
+   `scripts/ui-render.py --size 3840x2160 --language de --theme daylight --output /tmp/pideck-ui-review`.
+   Check at least 1280x720, 1920x1080 and 3840x2160 after UI changes.
+3. **Visual / UX** — run the launcher on the host desktop (`PIDECK_IMAGE` unset):
    `pideck --config config/pideck.yaml`, then capture PNGs with
    [`scripts/ui-review-capture.sh`](scripts/ui-review-capture.sh) into
    `/tmp/pideck-ui-review/` and inspect those images.
-3. **Appliance fidelity** — when Openbox, picom, maximize, Flatpak, or TV
+4. **Appliance fidelity** — when Openbox, picom, maximize, Flatpak, or TV
    geometry matter, use on-device SSH below (screenshot with `DISPLAY=:0`).
 
 ## On-device TV debug (SSH)

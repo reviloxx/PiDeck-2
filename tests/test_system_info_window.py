@@ -116,7 +116,7 @@ def test_window_loads_asynchronously_and_is_controller_accessible(application: Q
     window.resize(1280, 400)
     window.show()
     application.processEvents()
-    assert window.status.text() == "Collecting system information..."
+    assert window.status.text() == "Collecting system information…"
     assert not window.refresh.isEnabled()
     gateway.release.set()
     _wait(application, lambda: window.refresh.isEnabled())

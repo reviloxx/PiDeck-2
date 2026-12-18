@@ -217,7 +217,7 @@ class BluetoothWindow(WallpaperDialog):
             self.devices.clear()
             for device in state.devices:
                 status = device_state_label(device, self._language)
-                item = QListWidgetItem(f"{device.name} - {status}", self.devices)
+                item = QListWidgetItem(f"{device.name} · {status}", self.devices)
                 item.setData(Qt.ItemDataRole.UserRole, device)
                 if selected is not None and device.path == selected.path:
                     self.devices.setCurrentItem(item)

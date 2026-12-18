@@ -369,11 +369,11 @@ def test_applications_page_navigation_returns_to_rail(application: QApplication)
 @pytest.mark.parametrize(
     ("progress", "text"),
     [
-        (InstallProgress(InstallStage.PREPARING), "Preparing..."),
-        (InstallProgress(InstallStage.INSTALLING_FLATPAK), "Installing Flatpak..."),
-        (InstallProgress(InstallStage.DOWNLOADING), "Starting download..."),
+        (InstallProgress(InstallStage.PREPARING), "Preparing…"),
+        (InstallProgress(InstallStage.INSTALLING_FLATPAK), "Installing Flatpak…"),
+        (InstallProgress(InstallStage.DOWNLOADING), "Starting download…"),
         (InstallProgress(InstallStage.DOWNLOADING, 7, 1, 1), "Downloading · 7%"),
-        (InstallProgress(InstallStage.FINISHING, 100), "Finishing..."),
+        (InstallProgress(InstallStage.FINISHING, 100), "Finishing…"),
     ],
 )
 def test_install_status_texts(progress: InstallProgress, text: str) -> None:
@@ -1170,7 +1170,7 @@ def test_cancelled_update_is_rechecked(application: QApplication) -> None:
 
     open_menu(window, application, "browser").choose(ApplicationAction.CANCEL_UPDATE)
     assert service.cancelled == ["browser"]
-    assert row.status_label.text() == "Checking..."
+    assert row.status_label.text() == "Checking…"
 
     service.check_callback(UpdateInfo("browser", "Browser", UpdateStatus.AVAILABLE))
     application.processEvents()

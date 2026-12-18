@@ -275,7 +275,7 @@ class PiDeckUpdateRow(UpdateRow):
         else:
             self.status_label.show()
         if info.status is PiDeckUpdateStatus.AVAILABLE and info.message:
-            self.status_label.setText(f"{self.status_label.text()} - {info.message}")
+            self.status_label.setText(f"{self.status_label.text()} · {info.message}")
         if info.status is PiDeckUpdateStatus.FAILED:
             self.action.setText(tr(self._language, "retry"))
             self.action.setEnabled(True)

@@ -55,6 +55,7 @@ def _render(arguments: argparse.Namespace, home: Path) -> int:
     from pideck.application.application_items import ApplicationAction
     from pideck.application.pideck_updates import PiDeckUpdateInfo, PiDeckUpdateStatus, ReleaseNote
     from pideck.application.ports.network import WirelessNetwork
+    from pideck.application.ports.updates import UpdateInfo, UpdateStatus
     from pideck.domain.input_settings import CecSettings
     from pideck.domain.keyboard_layout import KeyboardLayout
     from pideck.infrastructure.audio_preferences import AudioPreferencesStore
@@ -119,6 +120,13 @@ def _render(arguments: argparse.Namespace, home: Path) -> int:
             previous_version="0.6.68",
         ),
     )
+    for number, entry in enumerate(configuration.applications):
+        current, newer = f"{number + 2}.4.1", f"{number + 2}.5.0"
+        settings._apps._handle_update_status(UpdateInfo(
+            entry.identifier, entry.name,
+            UpdateStatus.AVAILABLE if number == 1 else UpdateStatus.UP_TO_DATE,
+            current, newer if number == 1 else None,
+        ))
     settings.showFullScreen()
     for page, name in enumerate(("appearance", "applications", "info", "system", "input")):
         settings._select_page(page)

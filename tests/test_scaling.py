@@ -108,3 +108,16 @@ def test_key_entry_pages_and_visibility() -> None:
     dialog._show_key.click()
     assert dialog.entry.displayText() == "&"
     dialog.close()
+
+
+@pytest.mark.parametrize("size", [(1280, 720), (1920, 1080), (3840, 2160)])
+def test_loading_spinner_matches_the_icon_it_replaces(size: tuple[int, int]) -> None:
+    """The spinner is scaled once, like the input icon in the same corner."""
+    QApplication.instance() or QApplication([])
+    window = _launcher(6)
+    window.resize(*size)
+    window.show()
+    tile = window._tiles[0]
+    icon = round(tile.width() * 30 / 400)
+    assert abs(tile._spinner.width() - icon) <= 2
+    window.close()
