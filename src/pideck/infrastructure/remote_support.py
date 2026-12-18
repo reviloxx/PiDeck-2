@@ -71,10 +71,14 @@ def authorized_keys_path() -> Path:
 
 def is_enabled() -> bool:
     """Return whether the support public key is present in authorized_keys."""
-    path = authorized_keys_path()
-    if not path.is_file():
+    try:
+        text = authorized_keys_path().read_text(encoding="utf-8")
+    except FileNotFoundError:
         return False
-    text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        # Settings show this state when they open; an unreadable file must not prevent that.
+        _LOGGER.warning("Unable to read the remote support key: %s", error)
+        return False
     return _SUPPORT_MARKER in text or "pideck-tv-support" in text
 
 

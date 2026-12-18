@@ -6,6 +6,7 @@ from pideck.application.app_management import ApplicationManagementService
 from pideck.domain.catalog import CatalogEntry, InstallMethod, InstallSpec
 from pideck.domain.configuration import ApplicationDefinition
 from pideck.infrastructure.config.defaults import default_configuration
+from pideck.infrastructure import remote_support
 from pideck.infrastructure.remote_support import (
     SUPPORT_APP_ID,
     RemoteSupportService,
@@ -144,3 +145,12 @@ def test_remote_support_is_hidden_from_application_statuses() -> None:
     service = ApplicationManagementService(catalog, Packages(), "amd64")
     ids = [status.identifier for status in service.statuses(default_configuration())]
     assert ids == ["kodi"]
+
+
+def test_unreadable_keys_count_as_disabled(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """Settings read this state while opening, so an unreadable file must not raise."""
+    def deny(*_args: object, **_kwargs: object) -> str:
+        raise PermissionError("denied")
+
+    monkeypatch.setattr(Path, "read_text", deny)
+    assert remote_support.is_enabled() is False

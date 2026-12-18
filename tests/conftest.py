@@ -49,6 +49,17 @@ def _shared_application():
 
 
 @pytest.fixture(autouse=True)
+def _appliance_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pretend the same host everywhere: one Bluetooth adapter and a private appliance home."""
+    from pideck.infrastructure import bluez, remote_support
+
+    adapters = _HOME / "bluetooth"
+    (adapters / "hci0").mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(bluez, "_BLUETOOTH_CLASS", adapters)
+    monkeypatch.setattr(remote_support, "appliance_home", lambda: _HOME)
+
+
+@pytest.fixture(autouse=True)
 def _clean_shared_application(_shared_application):
     """Drop windows, timers and event filters a test left on the shared application."""
     application = _shared_application
