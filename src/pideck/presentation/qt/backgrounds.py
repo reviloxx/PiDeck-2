@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Mapping
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
 
 from pideck.domain.backgrounds import BACKGROUND_STYLE_ID_SET, DEFAULT_BACKGROUND
 
@@ -25,16 +25,12 @@ _LOGGER = logging.getLogger(__name__)
 _WALLPAPER_WIDTH = 1920
 _WALLPAPER_HEIGHT = 1080
 
-# 4×4 Bayer matrix; values 0..15 map to channel offsets of -1, 0, or +1.
+# 4×4 Bayer matrix; the upper half of the thresholds raises a pixel by one step.
 _BAYER4: tuple[tuple[int, ...], ...] = (
     (0, 8, 2, 10),
     (12, 4, 14, 6),
     (3, 11, 1, 9),
     (15, 7, 13, 5),
-)
-_BAYER_OFFSET: tuple[tuple[int, ...], ...] = tuple(
-    tuple(-1 if value < 5 else (1 if value > 10 else 0) for value in row)
-    for row in _BAYER4
 )
 
 
@@ -152,38 +148,21 @@ def _dither_pixmap(pixmap: QPixmap) -> QPixmap:
 
 
 def _ordered_dither(image: QImage) -> QImage:
-    """Break 8-bit gradient banding with a fixed ±1 LSB Bayer threshold.
+    """Break 8-bit gradient banding with a fixed one-step Bayer pattern.
 
-    Operates in-place on an ARGB32 copy. Alpha is left unchanged.
+    Qt adds a tiled 4×4 pattern in native code: a per-pixel Python loop blocked
+    the UI for almost a second on a Raspberry Pi 5.
     """
-    converted = image.convertToFormat(QImage.Format.Format_ARGB32)
-    # Detach so bits() writes do not mutate a shared buffer.
-    result = converted.copy()
-    width = result.width()
-    height = result.height()
-    if width <= 0 or height <= 0:
+    result = image.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+    if result.isNull():
         return result
-    bytes_per_line = result.bytesPerLine()
-    buffer = result.bits()
-    for y in range(height):
-        row_offset = _BAYER_OFFSET[y & 3]
-        row_start = y * bytes_per_line
-        for x in range(width):
-            delta = row_offset[x & 3]
-            if delta == 0:
-                continue
-            index = row_start + (x << 2)
-            # Little-endian ARGB32 stores bytes as B, G, R, A.
-            buffer[index] = _clamp_byte(buffer[index] + delta)
-            buffer[index + 1] = _clamp_byte(buffer[index + 1] + delta)
-            buffer[index + 2] = _clamp_byte(buffer[index + 2] + delta)
+    pattern = QImage(4, 4, QImage.Format.Format_ARGB32_Premultiplied)
+    for y, row in enumerate(_BAYER4):
+        for x, value in enumerate(row):
+            level = int(value >= 8)
+            pattern.setPixelColor(x, y, QColor(level, level, level))
+    painter = QPainter(result)
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Plus)
+    painter.drawTiledPixmap(result.rect(), QPixmap.fromImage(pattern))
+    painter.end()
     return result
-
-
-def _clamp_byte(value: int) -> int:
-    """Clamp an integer channel to the 0..255 range."""
-    if value < 0:
-        return 0
-    if value > 255:
-        return 255
-    return value

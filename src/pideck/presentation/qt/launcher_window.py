@@ -1,5 +1,6 @@
 """Fullscreen Qt launcher window: application tiles plus Settings and Shutdown."""
 
+from collections.abc import Callable
 import math
 from pathlib import Path
 
@@ -597,7 +598,7 @@ class LauncherWindow(QMainWindow):
 
     def _enforce_fullscreen(self) -> None:
         """Reassert fullscreen after the window manager maps the launcher."""
-        if not self.isVisible() or self._running_identifier is not None:
+        if not self.isVisible() or self._running_identifier is not None or self._dialog is not None:
             return
         self._apply_fullscreen_geometry()
         self.showFullScreen()
@@ -675,23 +676,24 @@ class LauncherWindow(QMainWindow):
     def show_power_error(self, message: str) -> None:
         """Keep the launcher usable and show why hibernate/power-off failed."""
         self.show_launcher()
-        if self._dialog is not None:
-            return
-        dialog = ConfirmationDialog(
+        self._show_message(
             tr(self._language, "turn_off"),
             tr(self._language, "turn_off_failed", message=message),
-            tr(self._language, "back"),
-            tr(self._language, "back"),
-            self._theme,
-            self,
+            lambda: self._shutdown_button.setFocus(Qt.FocusReason.OtherFocusReason),
         )
+
+    def _show_message(self, title: str, message: str, restore_focus: Callable[[], None]) -> None:
+        """Explain a failure in a dialog that only offers the way back."""
+        if self._dialog is not None:
+            return
+        dialog = ConfirmationDialog(title, message, None, tr(self._language, "back"), self._theme, self)
         self._dialog = dialog
 
         def finish(_result: int) -> None:
             self._dialog = None
             dialog.deleteLater()
             self.activateWindow()
-            self._shutdown_button.setFocus(Qt.FocusReason.OtherFocusReason)
+            restore_focus()
 
         dialog.finished.connect(finish)
         dialog.open()
@@ -783,11 +785,15 @@ class LauncherWindow(QMainWindow):
         self.show_launcher()
 
     def _handle_session_failed(self, application: ApplicationDefinition, message: str) -> None:
-        """Keep the launcher visible after a launch failure."""
-        del message
+        """Keep the launcher visible after a launch failure and explain it."""
         self.set_running_application(None)
         self.set_loading_application(None)
         self.show_launcher()
+        self._show_message(
+            application.name,
+            tr(self._language, "could_not_start", name=application.name, message=message),
+            self._focus_current_tile,
+        )
 
 
 def _preferred_input_icon_key(preferred_input: PreferredInput) -> str:

@@ -17,10 +17,10 @@ class ConfirmationDialog(WallpaperDialog):
     """Confirm an action with keyboard- and controller-friendly controls."""
 
     def __init__(
-        self, title: str, message: str, confirm: str, cancel: str,
+        self, title: str, message: str, confirm: str | None, cancel: str,
         theme: ThemeDefinition, parent: QWidget,
     ) -> None:
-        """Build a confirmation defaulting to cancellation."""
+        """Build a confirmation defaulting to cancellation; without ``confirm`` it only informs."""
         super().__init__(parent)
         self.setModal(True)
         self.setWindowTitle(title)
@@ -40,12 +40,13 @@ class ConfirmationDialog(WallpaperDialog):
         buttons.addStretch()
         self.cancel = QPushButton(cancel, self)
         self.cancel.setObjectName("settings_back")
-        self.confirm = QPushButton(confirm, self)
+        self.confirm = QPushButton(confirm or "", self)
         self.confirm.setObjectName("settings_footer")
         for button in (self.cancel, self.confirm):
             button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
             button.installEventFilter(self)
             buttons.addWidget(button)
+        self.confirm.setVisible(confirm is not None)
         layout.addLayout(buttons)
         self.cancel.clicked.connect(self.reject)
         self.confirm.clicked.connect(self.accept)
@@ -72,7 +73,11 @@ class ConfirmationDialog(WallpaperDialog):
         """Move between confirmation buttons with left and right."""
         if event.type() == QEvent.Type.KeyPress and isinstance(event, QKeyEvent):
             if watched in (self.cancel, self.confirm) and event.key() in (Qt.Key.Key_Left, Qt.Key.Key_Right):
-                target = self.confirm if event.key() == Qt.Key.Key_Right else self.cancel
+                target = (
+                    self.confirm
+                    if event.key() == Qt.Key.Key_Right and not self.confirm.isHidden()
+                    else self.cancel
+                )
                 target.setFocus(Qt.FocusReason.OtherFocusReason)
                 return True
         return super().eventFilter(watched, event)

@@ -604,3 +604,19 @@ def test_reapplying_configuration_keeps_launcher_fonts(application: QApplication
     assert after == before
     assert before[0][1] == DEFAULT_THEME.fonts.body_size
     window.close()
+
+
+def test_launch_failure_is_explained_and_dismissable(application: QApplication) -> None:
+    """A failed start names the application and reason instead of failing silently."""
+    window = launcher_window(application)
+    target = window._tiles[0].application
+    window.notify_session_failed(target, "executable not found")
+    application.processEvents()
+    dialog = window._dialog
+    assert dialog is not None
+    assert "executable not found" in dialog.findChild(QLabel, "settings_description").text()
+    assert dialog.confirm.isHidden()
+    window._enforce_fullscreen()
+    window.handle_input(InputEvent(InputAction.BACK, "gamepad"))
+    assert window._dialog is None
+    window.close()

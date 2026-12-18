@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from PySide6.QtCore import QRectF, Qt
+from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QHideEvent, QPaintEvent, QPainter, QPixmap, QShowEvent
 from PySide6.QtWidgets import QDialog, QWidget
 
@@ -26,6 +26,7 @@ class _Wallpaper:
         """Create an initially empty background."""
         self._background = QColor()
         self._wallpaper = QPixmap()
+        self._scaled = QPixmap()
 
     def set(
         self,
@@ -35,6 +36,7 @@ class _Wallpaper:
     ) -> None:
         """Load a wallpaper path or pixmap and its fallback color."""
         self._background = QColor(background)
+        self._scaled = QPixmap()
         if pixmap is not None and not pixmap.isNull():
             self._wallpaper = pixmap
             return
@@ -50,22 +52,33 @@ class _Wallpaper:
     def paint(self, widget: QWidget) -> None:
         """Fill a widget with a centered, cropped version of the wallpaper."""
         painter = QPainter(widget)
-        painter.fillRect(widget.rect(), self._background)
         if self._wallpaper.isNull() or widget.width() <= 0 or widget.height() <= 0:
+            painter.fillRect(widget.rect(), self._background)
             return
+        if self._scaled.size() != widget.size():
+            self._scaled = self._cover(widget.size())
+        painter.drawPixmap(0, 0, self._scaled)
+
+    def _cover(self, size: QSize) -> QPixmap:
+        """Scale and crop once per size so that repaints are plain copies."""
         image_width = self._wallpaper.width()
         image_height = self._wallpaper.height()
-        scale = max(widget.width() / image_width, widget.height() / image_height)
-        source_width = widget.width() / scale
-        source_height = widget.height() / scale
+        scale = max(size.width() / image_width, size.height() / image_height)
+        source_width = size.width() / scale
+        source_height = size.height() / scale
         source = QRectF(
             (image_width - source_width) / 2,
             (image_height - source_height) / 2,
             source_width,
             source_height,
         )
+        result = QPixmap(size)
+        result.fill(self._background)
+        painter = QPainter(result)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        painter.drawPixmap(QRectF(widget.rect()), self._wallpaper, source)
+        painter.drawPixmap(QRectF(result.rect()), self._wallpaper, source)
+        painter.end()
+        return result
 
 
 class WallpaperWidget(QWidget):

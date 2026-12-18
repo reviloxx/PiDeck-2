@@ -6,14 +6,16 @@ import math
 from dataclasses import dataclass
 from random import Random
 
-from PySide6.QtCore import QTimer, Qt
-from PySide6.QtGui import QColor, QPainter, QPaintEvent
-from PySide6.QtWidgets import QWidget
+from PySide6.QtCore import QRect, QTimer, Qt
+from PySide6.QtGui import QColor, QPainter, QPaintEvent, QRegion
+from PySide6.QtWidgets import QApplication, QWidget
 
 from pideck.domain.snowflakes import DEFAULT_SNOWFLAKES, snowflakes_active
 
 _FLAKE_COUNT = 48
-_INTERVAL_MS = 33
+_INTERVAL_MS = 50
+# Flake speeds are per 33 ms, so the fall speed does not depend on the frame rate.
+_STEP = _INTERVAL_MS / 33
 _ALPHA = 180
 
 
@@ -25,6 +27,11 @@ class _Flake:
     speed: float
     drift: float
     phase: float
+
+    def rect(self) -> QRect:
+        """Return the painted area including one pixel of antialiasing."""
+        extent = max(1, int(self.size * 2))
+        return QRect(int(self.x - self.size), int(self.y - self.size), extent, extent).adjusted(-1, -1, 1, 1)
 
 
 class SnowflakeOverlay(QWidget):
@@ -106,7 +113,7 @@ class SnowflakeOverlay(QWidget):
                 flake.y %= max(self.height(), 1)
 
     def paintEvent(self, event: QPaintEvent) -> None:
-        """Draw each flake as a soft filled ellipse."""
+        """Draw each flake as a soft filled ellipse; Qt clips to the damaged area."""
         del event
         if not self._flakes:
             return
@@ -142,12 +149,19 @@ class SnowflakeOverlay(QWidget):
         if not snowflakes_active(self._mode):
             self.sync()
             return
+        if QApplication.activeModalWidget() is not None:
+            # A fullscreen dialog covers the launcher; nobody can see the snow.
+            return
         width = max(self.width(), 1)
         height = max(self.height(), 1)
+        # Repainting the whole window costs 11 ms at 1080p and 42 ms at 4K on a
+        # Pi 5, so damage only the pixels around each flake.
+        damaged = QRegion()
         for flake in self._flakes:
-            flake.phase += 0.04
-            flake.y += flake.speed
-            flake.x += flake.drift + 0.35 * math.sin(flake.phase)
+            damaged += flake.rect()
+            flake.phase += 0.04 * _STEP
+            flake.y += flake.speed * _STEP
+            flake.x += (flake.drift + 0.35 * math.sin(flake.phase)) * _STEP
             if flake.y - flake.size > height:
                 flake.y = -flake.size
                 flake.x = self._rng.uniform(0, width)
@@ -155,4 +169,5 @@ class SnowflakeOverlay(QWidget):
                 flake.x = width + flake.size
             elif flake.x > width + flake.size:
                 flake.x = -flake.size
-        self.update()
+            damaged += flake.rect()
+        self.update(damaged)

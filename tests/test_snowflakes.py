@@ -117,3 +117,19 @@ def test_launcher_snowflake_overlay_follows_mode(application: QApplication) -> N
     application.processEvents()
     assert not overlay.active
     window.close()
+
+
+def test_snow_damages_only_the_area_around_flakes(
+    application: QApplication, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One animation step must not repaint the whole screen."""
+    overlay = SnowflakeOverlay()
+    overlay.resize(1920, 1080)
+    overlay.set_mode("on")
+    overlay.set_launcher_visible(True)
+    damaged = []
+    monkeypatch.setattr(overlay, "update", lambda region: damaged.append(region))
+    overlay._advance()
+    area = sum(rect.width() * rect.height() for rect in damaged[0])
+    assert 0 < area < 1920 * 1080 * 0.02
+    overlay.close()
