@@ -130,6 +130,7 @@ class SettingsWindow(QDialog):
     settings_changed = Signal(object)
     pideck_update_requested = Signal()
     pideck_check_requested = Signal()
+    pideck_rollback_requested = Signal()
     network_requested = Signal()
     audio_requested = Signal()
     drives_requested = Signal()
@@ -487,6 +488,9 @@ class SettingsWindow(QDialog):
         self._beta_updates_labels = self._beta_updates_row.findChildren(QLabel)
         self._beta_updates_switch.toggled.connect(self._emit_beta_updates)
         layout.addWidget(self._beta_updates_row)
+        self._rollback_row = self._action_row(page, "", tr(self._language, "rollback_hint"))
+        self._rollback_labels = self._rollback_row.findChildren(QLabel)
+        layout.addWidget(self._rollback_row)
         self._release_notes_title = QLabel(page)
         self._release_notes_title.setObjectName("settings_label")
         layout.addWidget(self._release_notes_title)
@@ -497,8 +501,9 @@ class SettingsWindow(QDialog):
         layout.addStretch()
         self._page_controls[self._pideck_page] = [
             self._pideck_check_button, self._pideck_action_button,
-            self._beta_updates_row, self._release_notes,
+            self._beta_updates_row, self._rollback_row, self._release_notes,
         ]
+        self._show_rollback(self._pideck_info)
         self._set_pideck_check_enabled(self._pideck_info)
         self._show_release_notes(self._pideck_info)
         return self._pideck_scroll
@@ -864,7 +869,10 @@ class SettingsWindow(QDialog):
 
     def _handle_row_navigation(self, direction: object) -> None:
         """Move between whole settings rows and the category rail."""
-        rows = self._page_controls.get(self._current_page, [])
+        rows = [
+            row for row in self._page_controls.get(self._current_page, [])
+            if row.isEnabled() and not row.isHidden()
+        ]
         focused_row = self.focusWidget()
         if focused_row not in rows:
             return
@@ -1034,6 +1042,8 @@ class SettingsWindow(QDialog):
                 self.cec_debug_requested.emit()
         elif self._pideck_page is not None and hasattr(self, "_beta_updates_row") and row is self._beta_updates_row:
             self._beta_updates_switch.toggle()
+        elif self._pideck_page is not None and row is self._rollback_row:
+            self._confirm_rollback()
         elif self._network_enabled and row is self._network_row:
             self.network_requested.emit()
         elif self._system_page is not None and row is self._audio_row:
@@ -1165,7 +1175,9 @@ class SettingsWindow(QDialog):
                 )
                 self._beta_updates_labels[0].setText(tr(self._language, "beta_updates"))
                 self._beta_updates_labels[1].setText(tr(self._language, "beta_updates_hint"))
+            self._rollback_labels[1].setText(tr(self._language, "rollback_hint"))
             if self._pideck_info is not None:
+                self._show_rollback(self._pideck_info)
                 self._show_release_notes(self._pideck_info)
 
     def set_pideck_update_info(self, info: PiDeckUpdateInfo) -> None:
@@ -1179,6 +1191,7 @@ class SettingsWindow(QDialog):
             row_had_focus = self._pideck_row.hasFocus()
             self._pideck_row.set_pideck_info(info)
             self._set_pideck_check_enabled(info)
+            self._show_rollback(info)
             if check_had_focus and (
                 self._pideck_check_button.isHidden()
                 or not self._pideck_check_button.isEnabled()
@@ -1196,6 +1209,45 @@ class SettingsWindow(QDialog):
                 # Leave the busy version card and land on Check / Update again.
                 self._focus_pideck_page_control()
             self._show_release_notes(info)
+
+    def _show_rollback(self, info: PiDeckUpdateInfo) -> None:
+        """Offer the previous release unless an update is running or waiting for a restart."""
+        row = self._rollback_row
+        available = info.previous_version is not None and info.status not in (
+            PiDeckUpdateStatus.CHECKING, PiDeckUpdateStatus.PREPARING, PiDeckUpdateStatus.PENDING,
+        )
+        had_focus = row.hasFocus()
+        row.setVisible(available)
+        title = tr(self._language, "rollback", version=info.previous_version or "")
+        self._rollback_labels[0].setText(title)
+        row.setAccessibleName(title)
+        row.setAccessibleDescription(tr(self._language, "rollback_hint"))
+        if had_focus and not available:
+            self._focus_pideck_page_control()
+
+    def _confirm_rollback(self) -> None:
+        """Ask once before returning to the previous release and restarting."""
+        info = self._pideck_info
+        if self._power_dialog is not None or info is None or info.previous_version is None:
+            return
+        dialog = ConfirmationDialog(
+            tr(self._language, "rollback_title", version=info.previous_version),
+            tr(self._language, "rollback_message", current=info.current_version or ""),
+            tr(self._language, "rollback_confirm"),
+            tr(self._language, "cancel"),
+            self._theme,
+            self,
+        )
+        self._power_dialog = dialog
+
+        def finish(result: int) -> None:
+            self._power_dialog = None
+            if result == QDialog.DialogCode.Accepted:
+                self.pideck_rollback_requested.emit()
+            dialog.deleteLater()
+
+        dialog.finished.connect(finish)
+        dialog.open()
 
     def _show_release_notes(self, info: PiDeckUpdateInfo) -> None:
         """Show what's new in the available PiDeck release, if notes were published."""

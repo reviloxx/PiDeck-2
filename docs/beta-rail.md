@@ -36,6 +36,31 @@ older releases can still load the main config after a rollback).
 Turning beta off does not downgrade. The device keeps the installed build until
 a newer **stable** release appears.
 
+## Returning to the previous version
+
+The updater keeps the running release and the one before it, and removes older
+ones after a confirmed start. **Settings → About → Return to version X** switches
+back and restarts. It uses the same activation path as an update: if the older
+version does not start, the next restart brings the newer one back.
+
+- Only one step back is possible. After returning, install a newer release again
+  through the normal update.
+- A device that returned from a beta is still offered that beta while **Beta
+  updates** is on.
+- Settings, installed apps and system files from `assets/host` are not reverted.
+
+The root updater in `/usr/lib/pideck-updater` is part of the image, and OTAs do
+not replace it. On appliances flashed before this feature the entry stays hidden
+until the updater is refreshed once, after an OTA that contains it:
+
+```bash
+scp -i ~/.ssh/pideck-tv-support scripts/refresh-updater.sh USER@HOST:/tmp/
+ssh -t -i ~/.ssh/pideck-tv-support USER@HOST sudo sh /tmp/refresh-updater.sh
+```
+
+The script copies the updater from the running release, keeps a backup, and
+restores it if the service does not answer.
+
 ## Bootstrap note
 
 The About toggle and prerelease-aware discovery must ship once as a normal

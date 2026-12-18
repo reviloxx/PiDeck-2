@@ -116,6 +116,7 @@ def _render(arguments: argparse.Namespace, home: Path) -> int:
         pideck_update_info=PiDeckUpdateInfo(
             PiDeckUpdateStatus.AVAILABLE, "0.6.69", "0.6.70",
             release_notes=(ReleaseNote("0.6.70", "- First change\n- Second change"),),
+            previous_version="0.6.68",
         ),
     )
     settings.showFullScreen()

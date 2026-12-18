@@ -152,6 +152,23 @@ class ImageUpdateStore:
             raise InvalidUpdate("Active release directory is missing")
         return version
 
+    def _versions(self) -> list[str]:
+        """Return installed release versions, oldest first."""
+        versions = []
+        for path in (self.root / "releases").iterdir():
+            try:
+                version_key(path.name)
+            except ValueError:
+                continue
+            if path.is_dir() and not path.is_symlink():
+                versions.append(path.name)
+        return sorted(versions, key=version_key)
+
+    def _previous(self, current: str) -> str | None:
+        """Return the newest installed release older than ``current``."""
+        older = [version for version in self._versions() if version_key(version) < version_key(current)]
+        return older[-1] if older else None
+
     def _switch(self, version: str) -> None:
         version_key(version)
         if not (self.root / "releases" / version).is_dir():
@@ -193,9 +210,41 @@ class ImageUpdateStore:
                 _LOGGER.warning("Unable to install host overlay %s: %s", relative, error)
 
     def status(self) -> dict[str, str]:
-        """Return the active version and durable update state."""
+        """Return the active version, durable update state and any release to return to."""
         with self._locked():
-            return {**self._state(), "current_version": self._current()}
+            current = self._current()
+            state = {**self._state(), "current_version": current}
+            previous = self._previous(current)
+            if previous is not None and state["phase"] in {"idle", "failed"}:
+                state["previous_version"] = previous
+            return state
+
+    def request_rollback(self, version: str) -> None:
+        """Return to the previous release at the next start."""
+        version_key(version)
+        with self._locked():
+            if self._state()["phase"] in {"pending", "activating"}:
+                raise InvalidUpdate("A PiDeck update is already pending")
+            if version != self._previous(self._current()):
+                raise InvalidUpdate("Only the previous release can be restored")
+            self._write_state({"phase": "pending", "kind": "rollback", "version": version})
+
+    def prune(self) -> None:
+        """Keep only the running release and the one before it."""
+        releases = self.root / "releases"
+        with self._locked():
+            if self._state()["phase"] in {"pending", "activating"}:
+                return
+            current = self._current()
+            keep = {current, self._previous(current)}
+            for version in self._versions():
+                if version not in keep:
+                    # A renamed release can never be mistaken for a complete one.
+                    os.rename(releases / version, releases / f".remove-{version}")
+            _sync_directory(releases)
+        # Deleting many files is slow on an SD card; other requests must not wait for it.
+        for path in releases.glob(".remove-*"):
+            shutil.rmtree(path, ignore_errors=True)
 
     def stage(self, version: str) -> None:
         """Download and validate a newer release into root-owned storage."""
@@ -232,12 +281,18 @@ class ImageUpdateStore:
             if state["phase"] == "activating":
                 previous = state["previous"]
                 self._switch(previous)
-                self._write_state({"phase": "failed", "message": "Previous update failed to start and was rolled back"})
+                message = "Previous update failed to start and was rolled back"
+                if state.get("kind") == "rollback":
+                    message = f"Version {state['version']} failed to start; version {previous} was restored"
+                self._write_state({"phase": "failed", "message": message})
                 return
             if state["phase"] != "pending":
                 return
             current = self._current()
             version = state["version"]
+            if state.get("kind") == "rollback":
+                self._activate_rollback(version, current)
+                return
             staged = self.root / "staged"
             try:
                 verified = verify_bundle(
@@ -265,6 +320,20 @@ class ImageUpdateStore:
                 _LOGGER.exception("Unable to activate PiDeck update")
                 self._switch(current)
                 self._write_state({"phase": "failed", "message": f"Update activation failed: {error}"})
+
+    def _activate_rollback(self, version: str, current: str) -> None:
+        """Switch to the previous release; an unconfirmed start restores ``current``."""
+        try:
+            if version != self._previous(current):
+                raise InvalidUpdate("Previous release is no longer available")
+            self._write_state({
+                "phase": "activating", "kind": "rollback", "version": version, "previous": current,
+            })
+            self._switch(version)
+        except (OSError, ValueError, InvalidUpdate) as error:
+            _LOGGER.exception("Unable to return to the previous PiDeck release")
+            self._switch(current)
+            self._write_state({"phase": "failed", "message": f"Returning to {version} failed: {error}"})
 
     def mark_ready(self, version: str) -> None:
         """Confirm the newly activated application reached launcher readiness."""

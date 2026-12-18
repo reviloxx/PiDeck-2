@@ -291,6 +291,14 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "check_for_updates": "Check for updates",
         "beta_updates": "Beta updates",
         "beta_updates_hint": "Receive prerelease PiDeck builds before they are promoted to everyone.",
+        "rollback": "Return to version {version}",
+        "rollback_hint": "Use the version installed before this one if something does not work.",
+        "rollback_title": "Return to version {version}?",
+        "rollback_message": (
+            "PiDeck restarts with the older version. Your settings are kept. "
+            "If the older version does not start, the next restart brings back version {current}."
+        ),
+        "rollback_confirm": "Return and restart",
         "up_to_date": "Up to date",
         "update_available": "Update available",
         "update_available_version": "Update available: {version}",
@@ -642,6 +650,14 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "check_for_updates": "Updates prüfen",
         "beta_updates": "Beta-Updates",
         "beta_updates_hint": "Vorabversionen von PiDeck erhalten, bevor sie für alle freigegeben werden.",
+        "rollback": "Zurück zu Version {version}",
+        "rollback_hint": "Die zuvor installierte Version verwenden, falls etwas nicht funktioniert.",
+        "rollback_title": "Zurück zu Version {version}?",
+        "rollback_message": (
+            "PiDeck startet mit der älteren Version neu. Ihre Einstellungen bleiben erhalten. "
+            "Falls die ältere Version nicht startet, kommt Version {current} beim nächsten Neustart zurück."
+        ),
+        "rollback_confirm": "Zurück und neu starten",
         "up_to_date": "Aktuell",
         "update_available": "Aktualisierung verfügbar",
         "update_available_version": "Aktualisierung verfügbar: {version}",

@@ -1,5 +1,6 @@
 """Tests for background PiDeck release checks."""
 
+import queue
 import threading
 from types import SimpleNamespace
 
@@ -235,3 +236,58 @@ def test_cached_release_advisory_is_shown_while_rate_limited() -> None:
     assert service.state.available_version == "1.2.0"
     assert service.state.message == "GitHub rate limit; next check after 12:00 UTC"
     service.close()
+
+
+def _rollback_service(changed, rollback, status: dict[str, str]) -> PiDeckUpdateService:
+    return PiDeckUpdateService(
+        "1.1.0", lambda: SimpleNamespace(version="1.1.0"), version_key, changed,
+        inspect=lambda: {"phase": "idle", "current_version": "1.1.0", **status},
+        rollback=rollback,
+    )
+
+
+def _wait_for(states, status: PiDeckUpdateStatus):
+    while (info := states.get(timeout=5)).status is not status:
+        pass
+    return info
+
+
+def test_rollback_schedules_the_previous_version() -> None:
+    """The previous version comes from the updater and ends in a pending restart."""
+    states: queue.Queue = queue.Queue()
+    requested: list[str] = []
+    service = _rollback_service(states.put, requested.append, {"previous_version": "1.0.0"})
+    assert not service.rollback_async()
+    service.check_async()
+    info = _wait_for(states, PiDeckUpdateStatus.UP_TO_DATE)
+    assert info.previous_version == "1.0.0" and not info.is_rollback
+    assert service.rollback_async()
+    info = _wait_for(states, PiDeckUpdateStatus.PENDING)
+    assert requested == ["1.0.0"]
+    assert info.is_rollback and info.available_version == "1.0.0"
+    assert not service.rollback_async()
+
+
+def test_rollback_failure_is_reported_and_can_be_retried() -> None:
+    """A rejected request keeps the running version usable."""
+    states: queue.Queue = queue.Queue()
+
+    def reject(_version: str) -> None:
+        raise OSError("read-only")
+
+    service = _rollback_service(states.put, reject, {"previous_version": "1.0.0"})
+    service.check_async()
+    _wait_for(states, PiDeckUpdateStatus.UP_TO_DATE)
+    assert service.rollback_async()
+    info = _wait_for(states, PiDeckUpdateStatus.FAILED)
+    assert (info.message, info.available_version, info.previous_version) == ("read-only", None, "1.0.0")
+    assert service.rollback_async()
+
+
+def test_old_updater_offers_no_rollback() -> None:
+    """Updaters without rollback support never report a previous version."""
+    states: queue.Queue = queue.Queue()
+    service = _rollback_service(states.put, lambda version: None, {})
+    service.check_async()
+    assert _wait_for(states, PiDeckUpdateStatus.UP_TO_DATE).previous_version is None
+    assert not service.rollback_async()

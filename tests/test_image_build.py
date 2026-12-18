@@ -348,6 +348,14 @@ def test_flash_cli_skips_verify_unless_requested(tmp_path: Path) -> None:
     ]
 
 
+def stub_downloads(commands: Path) -> None:
+    """Skip the pinned Kodi add-on downloads; a slow mirror must not fail the tests."""
+    for name in ("curl", "sha256sum", "bsdtar"):
+        stub = commands / name
+        stub.write_text("#!/bin/sh\nexit 0\n")
+        stub.chmod(0o755)
+
+
 def test_stage_installs_files_into_rootfs(tmp_path: Path) -> None:
     """The host-side stage installs the source, assets and session files."""
     pi_gen = tmp_path / "pi-gen"
@@ -363,6 +371,7 @@ def test_stage_installs_files_into_rootfs(tmp_path: Path) -> None:
     stub = commands / "on_chroot"
     stub.write_text("#!/bin/sh\ncat > \"$CHROOT_COMMANDS\"\n")
     stub.chmod(0o755)
+    stub_downloads(commands)
     env = {
         **os.environ,
         "ROOTFS_DIR": str(rootfs),
@@ -454,6 +463,7 @@ def test_release_image_installs_versioned_tree_without_a_key(tmp_path: Path) -> 
     stub = commands / "on_chroot"
     stub.write_text("#!/bin/sh\ncat > /dev/null\n")
     stub.chmod(0o755)
+    stub_downloads(commands)
     subprocess.run(
         ["bash", "01-run.sh"], cwd=stage, check=True,
         env={**os.environ, "ROOTFS_DIR": str(rootfs), "PATH": f"{commands}:{os.environ['PATH']}"},

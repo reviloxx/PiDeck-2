@@ -193,6 +193,13 @@ class UpdateServer(socketserver.ThreadingUnixStreamServer):
         finally:
             self._slots.release()
 
+    def _prune_releases(self) -> None:
+        """Remove old releases; a failure only costs disk space."""
+        try:
+            self.store.prune()
+        except Exception:
+            _LOGGER.exception("Unable to remove old PiDeck releases")
+
     def dispatch(self, request: object) -> object:
         """Validate one protocol message and dispatch only fixed operations."""
         if not isinstance(request, dict) or not isinstance(request.get("action"), str):
@@ -202,6 +209,7 @@ class UpdateServer(socketserver.ThreadingUnixStreamServer):
             "status": {"action"},
             "stage": {"action", "version"},
             "ready": {"action", "version"},
+            "rollback": {"action", "version"},
             "package_start": {"action", "kind", "name"},
             "package_status": {"action", "token"},
             "package_cancel": {"action", "token"},
@@ -226,6 +234,10 @@ class UpdateServer(socketserver.ThreadingUnixStreamServer):
             return self.store.status()
         if action == "ready":
             self.store.mark_ready(request["version"])
+            threading.Thread(target=self._prune_releases, name="release-prune", daemon=True).start()
+            return self.store.status()
+        if action == "rollback":
+            self.store.request_rollback(request["version"])
             return self.store.status()
         if action == "package_start":
             return {"token": self.packages.start(request["kind"], request["name"])}

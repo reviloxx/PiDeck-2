@@ -110,7 +110,9 @@ def test_staging_activation_and_readiness(
     assert sudoers.is_file()
     assert sudoers.stat().st_mode & 0o777 == 0o440
     release_store.mark_ready("1.1.0")
-    assert release_store.status() == {"phase": "idle", "current_version": "1.1.0"}
+    assert release_store.status() == {
+        "phase": "idle", "current_version": "1.1.0", "previous_version": "1.0.0",
+    }
     release_store.activate_at_startup()
     assert release_store.status()["current_version"] == "1.1.0"
 
@@ -222,7 +224,8 @@ def test_socket_staging_activation_and_confirmation(
         assert staged["phase"] == "pending"
         release_store.activate_at_startup()
         active = image_update_client.request("ready", version="1.1.0")
-        assert active == {"phase": "idle", "current_version": "1.1.0"}
+        assert active == {"phase": "idle", "current_version": "1.1.0", "previous_version": "1.0.0"}
+        assert image_update_client.request("rollback", version="1.0.0")["phase"] == "pending"
     finally:
         server.shutdown()
         server.server_close()
@@ -287,3 +290,97 @@ raise SystemExit(bootstrap.main([
         check=False,
     )
     assert result.returncode == 0, result.stderr
+
+
+def _updated(store: ImageUpdateStore) -> ImageUpdateStore:
+    store.stage("1.1.0")
+    store.activate_at_startup()
+    store.mark_ready("1.1.0")
+    return store
+
+
+def test_rollback_returns_to_the_previous_release(release_store: ImageUpdateStore) -> None:
+    """A confirmed rollback ends idle and the same update can be installed again."""
+    store = _updated(release_store)
+    store.request_rollback("1.0.0")
+    assert store.status()["current_version"] == "1.1.0"
+    store.activate_at_startup()
+    assert store.status()["current_version"] == "1.0.0"
+    store.mark_ready("1.0.0")
+    store.prune()
+    assert store.status() == {"phase": "idle", "current_version": "1.0.0"}
+    assert _updated(store).status()["current_version"] == "1.1.0"
+
+
+@pytest.mark.parametrize("after_switch", [False, True])
+def test_unconfirmed_rollback_restores_the_newer_release(
+    release_store: ImageUpdateStore, monkeypatch: pytest.MonkeyPatch, after_switch: bool,
+) -> None:
+    """Power loss or an older release that never starts must not strand the device."""
+    store = _updated(release_store)
+    store.request_rollback("1.0.0")
+    original = store._switch
+
+    def interrupt(version: str) -> None:
+        if after_switch:
+            original(version)
+        raise SystemExit("simulated power loss")
+
+    monkeypatch.setattr(store, "_switch", interrupt)
+    with pytest.raises(SystemExit):
+        store.activate_at_startup()
+    monkeypatch.setattr(store, "_switch", original)
+    store.prune()
+    store.activate_at_startup()
+    state = store.status()
+    assert (state["phase"], state["current_version"]) == ("failed", "1.1.0")
+    assert "1.0.0 failed to start; version 1.1.0 was restored" in state["message"]
+
+
+def test_rollback_rejects_anything_but_the_previous_release(release_store: ImageUpdateStore) -> None:
+    """Requests cannot pick a version, and cannot replace a pending update."""
+    with pytest.raises(InvalidUpdate, match="Only the previous"):
+        release_store.request_rollback("0.9.0")
+    store = _updated(release_store)
+    for version in ("1.1.0", "0.9.0"):
+        with pytest.raises(InvalidUpdate, match="Only the previous"):
+            store.request_rollback(version)
+    store.request_rollback("1.0.0")
+    with pytest.raises(InvalidUpdate, match="already pending"):
+        store.request_rollback("1.0.0")
+
+
+def test_missing_previous_release_keeps_the_current_one(release_store: ImageUpdateStore) -> None:
+    """A release deleted after the request does not break the next start."""
+    store = _updated(release_store)
+    store.request_rollback("1.0.0")
+    shutil.rmtree(store.root / "releases/1.0.0")
+    store.activate_at_startup()
+    assert store.status()["phase"] == "failed"
+    assert store.status()["current_version"] == "1.1.0"
+
+
+def test_prune_keeps_the_running_and_previous_release(release_store: ImageUpdateStore) -> None:
+    """Versions sort by number, and unrelated entries stay untouched."""
+    releases = release_store.root / "releases"
+    for name in ("0.6.9", "0.6.10", "0.6.11", "1.2.0", "notes", ".remove-0.5.0"):
+        (releases / name).mkdir()
+        (releases / name / "file").write_text("x")
+    (release_store.root / "current").unlink()
+    (release_store.root / "current").symlink_to("releases/0.6.11")
+    release_store.prune()
+    assert sorted(path.name for path in releases.iterdir()) == ["0.6.10", "0.6.11", "notes"]
+
+
+def test_prune_waits_for_a_pending_update(release_store: ImageUpdateStore) -> None:
+    """The release to fall back to must survive until the new one is confirmed."""
+    (release_store.root / "releases/0.8.0").mkdir()
+    (release_store.root / "releases/0.9.0").mkdir()
+    release_store.stage("1.1.0")
+    release_store.prune()
+    release_store.activate_at_startup()
+    release_store.prune()
+    assert len(list((release_store.root / "releases").iterdir())) == 4
+    release_store.mark_ready("1.1.0")
+    release_store.prune()
+    assert sorted(path.name for path in (release_store.root / "releases").iterdir()) == ["1.0.0", "1.1.0"]

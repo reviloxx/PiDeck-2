@@ -1280,3 +1280,43 @@ def test_about_page_shows_scrollable_release_notes(application: QApplication) ->
     window.handle_input(InputEvent(InputAction.DOWN, "gamepad"))
     assert window._beta_updates_row.hasFocus()
     window.close()
+
+
+def test_rollback_row_needs_confirmation_and_hides_while_busy(application: QApplication) -> None:
+    """Returning to the previous release is reachable by D-pad and asks first."""
+    from pideck.application.pideck_updates import ReleaseNote
+
+    configuration = YamlConfigurationParser().parse(configuration_document())
+    info = PiDeckUpdateInfo(PiDeckUpdateStatus.UP_TO_DATE, "1.1.0", previous_version="1.0.0")
+    window = SettingsWindow(configuration, DEFAULT_THEME, Path.cwd(), pideck_update_info=info)
+    requests: list[bool] = []
+    window.pideck_rollback_requested.connect(lambda: requests.append(True))
+    window.show()
+    window._select_page(window._pideck_page)
+    application.processEvents()
+    row = window._rollback_row
+    assert not row.isHidden()
+    assert "1.0.0" in row.accessibleName()
+    window._beta_updates_row.setFocus()
+    QTest.keyClick(window._beta_updates_row, Qt.Key.Key_Down)
+    assert row.hasFocus()
+    QTest.keyClick(row, Qt.Key.Key_Return)
+    window._power_dialog.reject()
+    assert requests == []
+    QTest.keyClick(row, Qt.Key.Key_Return)
+    window._power_dialog.accept()
+    assert requests == [True]
+    row.setFocus()
+    window.set_pideck_update_info(
+        PiDeckUpdateInfo(PiDeckUpdateStatus.PREPARING, "1.1.0", "1.0.0", previous_version="1.0.0"),
+    )
+    assert row.isHidden()
+    assert window._pideck_row.hasFocus()
+    window.set_pideck_update_info(PiDeckUpdateInfo(
+        PiDeckUpdateStatus.AVAILABLE, "1.1.0", "1.2.0", release_notes=(ReleaseNote("1.2.0", "- New"),),
+    ))
+    assert row.isHidden()
+    window._beta_updates_row.setFocus()
+    QTest.keyClick(window._beta_updates_row, Qt.Key.Key_Down)
+    assert window._release_notes.hasFocus()
+    window.close()

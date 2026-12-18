@@ -1,6 +1,6 @@
 """Maintain PiDeck release-check state independently of the settings window."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 import logging
 import threading
@@ -59,6 +59,13 @@ class PiDeckUpdateInfo:
     message: str | None = None
     release_notes: tuple[ReleaseNote, ...] = ()
     """Notes of every release newer than the installed one, newest first."""
+    previous_version: str | None = None
+    """Installed older release the device can return to, if its updater supports it."""
+
+    @property
+    def is_rollback(self) -> bool:
+        """Return whether the pending change goes back to the previous release."""
+        return self.previous_version is not None and self.available_version == self.previous_version
 
 
 class PiDeckUpdateService:
@@ -73,6 +80,7 @@ class PiDeckUpdateService:
         inspect: Callable[[], Mapping[str, str]] | None = None,
         prepare: Callable[[str], None] | None = None,
         ready: Callable[[], None] | None = None,
+        rollback: Callable[[str], None] | None = None,
     ) -> None:
         """Create a service for a release image, or unsupported development install."""
         self._current_version = current_version
@@ -82,6 +90,8 @@ class PiDeckUpdateService:
         self._inspect = inspect
         self._prepare = prepare
         self._ready = ready
+        self._rollback = rollback
+        self._previous_version: str | None = None
         self._lock = threading.Lock()
         self._checking = False
         self._closed = False
@@ -102,7 +112,9 @@ class PiDeckUpdateService:
             if self._closed or self._checking or self._current_version is None:
                 return False
             self._checking = True
-            self._state = PiDeckUpdateInfo(PiDeckUpdateStatus.CHECKING, self._current_version)
+            self._state = PiDeckUpdateInfo(
+                PiDeckUpdateStatus.CHECKING, self._current_version, previous_version=self._previous_version,
+            )
             state = self._state
         self._on_change(state)
         threading.Thread(target=self._check, name="pideck-release-check", daemon=True).start()
@@ -126,9 +138,11 @@ class PiDeckUpdateService:
             ):
                 return False
             self._checking = True
+            previous = self._previous_version
             notes = self._state.release_notes
             self._state = PiDeckUpdateInfo(
                 PiDeckUpdateStatus.PREPARING, self._current_version, version, release_notes=notes,
+                previous_version=previous,
             )
             state = self._state
         self._on_change(state)
@@ -137,11 +151,43 @@ class PiDeckUpdateService:
         ).start()
         return True
 
+    def rollback_async(self) -> bool:
+        """Schedule the previous release for the next start on a worker."""
+        with self._lock:
+            version = self._previous_version
+            if (
+                self._closed or self._checking or self._rollback is None or version is None
+                or self._state.status is PiDeckUpdateStatus.PENDING
+            ):
+                return False
+            self._checking = True
+            before = self._state
+            self._state = PiDeckUpdateInfo(
+                PiDeckUpdateStatus.PREPARING, self._current_version, version, previous_version=version,
+            )
+            state = self._state
+        self._on_change(state)
+        threading.Thread(
+            target=self._prepare_rollback, args=(version, before), name="pideck-rollback", daemon=True,
+        ).start()
+        return True
+
+    def _prepare_rollback(self, version: str, before: PiDeckUpdateInfo) -> None:
+        assert self._rollback is not None
+        try:
+            self._rollback(version)
+            state = PiDeckUpdateInfo(PiDeckUpdateStatus.PENDING, self._current_version, version)
+        except Exception as error:
+            _LOGGER.exception("Returning to the previous PiDeck release failed")
+            state = replace(before, status=PiDeckUpdateStatus.FAILED, message=str(error))
+        self._publish(state)
+
     def _publish(self, state: PiDeckUpdateInfo) -> None:
         with self._lock:
             self._checking = False
             if self._closed:
                 return
+            state = replace(state, previous_version=self._previous_version)
             self._state = state
         self._on_change(state)
 
@@ -167,6 +213,7 @@ class PiDeckUpdateService:
                 self._ready()
             if self._inspect is not None:
                 local = self._inspect()
+                self._previous_version = local.get("previous_version")
                 if local.get("current_version") != current:
                     raise ValueError("Running and active PiDeck versions do not match")
                 if local.get("phase") in {"pending", "activating"}:

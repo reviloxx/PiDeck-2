@@ -706,6 +706,9 @@ def main(arguments: Sequence[str] | None = None) -> int:
             label=f"PiDeck update stage {version}",
         )
 
+    def rollback_image(version: str) -> None:
+        image_update_request("rollback", version=version)
+
     def confirm_image_ready() -> None:
         if release_version is None:
             return
@@ -733,6 +736,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
         inspect=inspect_image_update,
         prepare=prepare_image_update,
         ready=confirm_image_ready,
+        rollback=rollback_image,
     )
 
     last_pideck_status: PiDeckUpdateStatus | None = None
@@ -749,7 +753,11 @@ def main(arguments: Sequence[str] | None = None) -> int:
                 and previous is PiDeckUpdateStatus.PREPARING
                 and settings_window.isVisible()
             ):
-                settings_window.offer_update_restart()
+                if info.is_rollback:
+                    # Already confirmed together with the restart.
+                    settings_window.power_requested.emit("restart")
+                else:
+                    settings_window.offer_update_restart()
 
     update_bridge.status_received.connect(display_pideck_update, Qt.ConnectionType.QueuedConnection)
     application.aboutToQuit.connect(pideck_update_service.close)
@@ -1571,6 +1579,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
 
         settings_window.pideck_update_requested.connect(handle_pideck_update_request)
         settings_window.pideck_check_requested.connect(pideck_update_service.check_async)
+        settings_window.pideck_rollback_requested.connect(pideck_update_service.rollback_async)
         settings_window.network_requested.connect(open_network_window)
         settings_window.audio_requested.connect(open_audio_window)
         settings_window.drives_requested.connect(open_drives_window)
