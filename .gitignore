@@ -10,3 +10,6 @@ dist/
 /vm-test/
 *.qcow2
 *.vdi
+/.tmp-ui/
+/image/pideck-raspberry-pi-image/
+*.bak

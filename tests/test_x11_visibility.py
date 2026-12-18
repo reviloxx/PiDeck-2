@@ -187,6 +187,9 @@ def test_timeout_still_maximizes_when_a_window_appears_late(monkeypatch: pytest.
         "_apply_window_mode",
         staticmethod(lambda window_id, mode, cancel: maximized.append(f"{window_id}:{mode}")),
     )
+    monkeypatch.setattr(x11_visibility, "_focus_window", lambda *args: None)
+    monkeypatch.setattr(x11_visibility, "_append_diag", lambda *args: None)
+    monkeypatch.setenv("DISPLAY", ":test")
     detector = X11WindowVisibilityDetector(timeout=0.05, poll_interval=0.01)
     detector.wait_until_visible(
         handle,

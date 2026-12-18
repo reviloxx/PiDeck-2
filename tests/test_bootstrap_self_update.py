@@ -25,6 +25,8 @@ def test_image_update_runs_through_settings_without_blocking_qt(
     app = QApplication.instance() or QApplication([])
     monkeypatch.setattr(QtWidgets, "QApplication", lambda _: app)
     monkeypatch.setenv("PIDECK_IMAGE", "1")
+    # Run the UI in-process; the appliance supervisor would restart a worker forever.
+    monkeypatch.setenv("PIDECK_UI_WORKER", "1")
     monkeypatch.setenv("PIDECK_RELEASE_VERSION", "1.0.0")
     calls: list[tuple[str, dict[str, object]]] = []
     completed: list[bool] = []

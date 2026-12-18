@@ -31,7 +31,10 @@ def application():
 
 def settings(application: QApplication) -> SettingsWindow:
     """Open settings with focus on the category rail."""
-    window = SettingsWindow(YamlConfigurationParser().parse(configuration_document()), DEFAULT_THEME, Path.cwd())
+    document = configuration_document()
+    # Two applications, so each one offers at least the Arrange action.
+    document["applications"].append({**document["applications"][0], "id": "second", "name": "Second"})
+    window = SettingsWindow(YamlConfigurationParser().parse(document), DEFAULT_THEME, Path.cwd())
     window.show()
     application.processEvents()
     window._focus_nav(0)

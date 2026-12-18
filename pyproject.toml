@@ -17,6 +17,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0",
+    "pytest-timeout>=2.3",
 ]
 
 [project.scripts]
@@ -25,6 +26,7 @@ pideck-hdmi-mode = "pideck.infrastructure.hdmi_mode:main"
 
 [tool.pytest.ini_options]
 addopts = "-ra"
+timeout = 60
 testpaths = ["tests"]
 pythonpath = ["src"]
 

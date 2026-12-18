@@ -32,7 +32,7 @@ def test_release_workflow_publishes_without_signing() -> None:
     build = next(step for step in steps if step["name"] == "Build update")
     assert "image/update_bundle.py" in build["run"]
     assert "signing-key" not in build["run"]
-    publish = next(step for step in steps if step["name"] == "Publish stable release")
+    publish = next(step for step in steps if step["name"] == "Publish beta release")
     assert "--verify-tag" in publish["run"]
     for step in steps:
         if "run" in step:

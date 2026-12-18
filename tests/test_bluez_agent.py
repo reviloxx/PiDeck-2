@@ -11,7 +11,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtDBus import QDBusConnection, QDBusMessage, QDBusObjectPath, QDBusPendingCallWatcher
-from PySide6.QtCore import ClassInfo, QEventLoop, QObject, QTimer, Slot
+from PySide6.QtCore import ClassInfo, Property, QEventLoop, QObject, QTimer, Slot
 from PySide6.QtWidgets import QApplication
 
 from pideck.infrastructure.bluez_agent import BluezAgent
@@ -191,6 +191,11 @@ def test_end_to_end_pairing_uses_registered_agent(application, private_bus, acce
 
     @ClassInfo(**{"D-Bus Interface": "org.bluez.Device1"})
     class Device(QObject):
+        def _set_trusted(self, value):
+            calls.append(f"trusted={value}")
+
+        Trusted = Property(bool, lambda self: False, _set_trusted)
+
         @Slot(QDBusMessage)
         def Pair(self, message):
             calls.append("pair")
@@ -216,12 +221,16 @@ def test_end_to_end_pairing_uses_registered_agent(application, private_bus, acce
 
     manager, device = Manager(), Device()
     assert owner.registerObject("/org/bluez", manager, QDBusConnection.RegisterOption.ExportAllSlots)
-    assert owner.registerObject(target, device, QDBusConnection.RegisterOption.ExportAllSlots)
+    assert owner.registerObject(
+        target, device,
+        QDBusConnection.RegisterOption.ExportAllSlots | QDBusConnection.RegisterOption.ExportAllProperties,
+    )
     gateway = Gateway(agent.path, client)
     if accept:
         assert gateway.pair(target).powered
     else:
         with pytest.raises(BluetoothError, match="Pairing rejected"):
             gateway.pair(target)
-    assert calls == ["register", "pair", "unregister"]
+    expected = ["register", "pair", "unregister"]
+    assert calls == ([*expected, "trusted=True"] if accept else expected)
     agent.close()
