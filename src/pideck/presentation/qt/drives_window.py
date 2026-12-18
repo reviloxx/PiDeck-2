@@ -26,13 +26,14 @@ from pideck.infrastructure.samba_shares import smb_url
 
 from .drive_actions_dialog import DriveActionsDialog, format_size
 from .localization import tr
-from .system_panel import add_action_button, build_system_window, set_status
-from .theme import apply_theme, icon_for_path
+from .scaling import current_scale, scaled
+from .system_panel import add_action_button, build_system_window, set_row_widget, set_status
+from .theme import apply_theme, symbol_pixmap
 from .wallpaper import WallpaperDialog
 
 
 _LOGGER = logging.getLogger(__name__)
-_STATUS_ICON_SIZE = 24
+_STATUS_ICON_SIZE = 28
 
 
 class _UnavailableShares:
@@ -79,60 +80,34 @@ class DriveRowWidget(QWidget):
     ) -> None:
         super().__init__(parent)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(4, 2, 4, 2)
+        layout.setContentsMargins(4, 0, 4, 0)
         layout.setSpacing(10)
         self.label = QLabel(text, self)
         self.label.setObjectName("settings_body")
         layout.addWidget(self.label, stretch=1)
         self.mounted_icon = QLabel(self)
         self.mounted_icon.setObjectName("drive_status_icon")
-        self.mounted_icon.setFixedSize(_STATUS_ICON_SIZE, _STATUS_ICON_SIZE)
         self.shared_icon = QLabel(self)
         self.shared_icon.setObjectName("drive_status_icon")
-        self.shared_icon.setFixedSize(_STATUS_ICON_SIZE, _STATUS_ICON_SIZE)
         layout.addWidget(self.mounted_icon)
         layout.addWidget(self.shared_icon)
-        self._apply_status(
-            mounted=mounted,
-            shared=shared,
-            mounted_label=mounted_label,
-            shared_label=shared_label,
-            theme=theme,
+        self._color = theme.colors["text"]
+        self._icons = (
+            (self.mounted_icon, theme.icons.get("drive_mounted") if mounted else None),
+            (self.shared_icon, theme.icons.get("drive_shared") if shared else None),
         )
+        self.mounted_icon.setAccessibleName(mounted_label if mounted else "")
+        self.shared_icon.setAccessibleName(shared_label if shared else "")
+        self.mounted_icon.setVisible(mounted)
+        self.shared_icon.setVisible(shared)
+        self.set_scale(current_scale(self))
 
-    def _apply_status(
-        self,
-        *,
-        mounted: bool,
-        shared: bool,
-        mounted_label: str,
-        shared_label: str,
-        theme: ThemeDefinition,
-    ) -> None:
-        if mounted:
-            self.mounted_icon.setPixmap(
-                icon_for_path(theme.icons.get("drive_mounted")).pixmap(
-                    _STATUS_ICON_SIZE, _STATUS_ICON_SIZE
-                )
-            )
-            self.mounted_icon.setAccessibleName(mounted_label)
-            self.mounted_icon.show()
-        else:
-            self.mounted_icon.hide()
-            self.mounted_icon.clear()
-            self.mounted_icon.setAccessibleName("")
-        if shared:
-            self.shared_icon.setPixmap(
-                icon_for_path(theme.icons.get("drive_shared")).pixmap(
-                    _STATUS_ICON_SIZE, _STATUS_ICON_SIZE
-                )
-            )
-            self.shared_icon.setAccessibleName(shared_label)
-            self.shared_icon.show()
-        else:
-            self.shared_icon.hide()
-            self.shared_icon.clear()
-            self.shared_icon.setAccessibleName("")
+    def set_scale(self, factor: float) -> None:
+        """Render the status icons sharply at the scaled size."""
+        size = scaled(_STATUS_ICON_SIZE, factor)
+        for label, path in self._icons:
+            label.setFixedSize(size, size)
+            label.setPixmap(symbol_pixmap(path, size, self._color))
 
 
 class DrivesWindow(WallpaperDialog):
@@ -390,7 +365,8 @@ class DrivesWindow(WallpaperDialog):
                     if shared
                     else ""
                 )
-                item = QListWidgetItem(text, self.drives)
+                item = QListWidgetItem(self.drives)
+                item.setData(Qt.ItemDataRole.AccessibleTextRole, text)
                 item.setData(Qt.ItemDataRole.UserRole, drive)
                 row = DriveRowWidget(
                     text,
@@ -401,8 +377,7 @@ class DrivesWindow(WallpaperDialog):
                     theme=self._theme,
                     parent=self.drives,
                 )
-                item.setSizeHint(row.sizeHint())
-                self.drives.setItemWidget(item, row)
+                set_row_widget(self.drives, item, row)
                 if previous is not None and drive.device == previous.device:
                     self.drives.setCurrentItem(item)
             if self.drives.currentRow() < 0 and drives:

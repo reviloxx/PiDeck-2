@@ -33,7 +33,7 @@ class ApplicationActionsDialog(WallpaperDialog):
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
         self.setWindowState(Qt.WindowState.WindowFullScreen)
         self._language = language
-        layout = create_system_panel(self, max_width=620, max_height=640)
+        layout = create_system_panel(self, max_width=620, fit_content=True)
         title = QLabel(name, self)
         title.setObjectName("settings_heading")
         layout.addWidget(title)
@@ -45,7 +45,6 @@ class ApplicationActionsDialog(WallpaperDialog):
         self._buttons_layout = QVBoxLayout()
         self._buttons_layout.setSpacing(10)
         layout.addLayout(self._buttons_layout)
-        layout.addStretch()
         self.buttons: list[QPushButton] = []
         self.back = self._button(tr(language, "back"), "settings_back")
         self.back.clicked.connect(self.reject)

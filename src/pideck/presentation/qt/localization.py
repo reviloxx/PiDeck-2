@@ -346,6 +346,15 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "wifi_error": "Network error: {message}",
         "wifi_key": "Wi-Fi network key",
         "keyboard_shift": "Shift",
+        "keyboard_symbols": "Symbols",
+        "keyboard_letters": "Letters",
+        "keyboard_show": "Show",
+        "keyboard_hide": "Hide",
+        "wifi_secured": "Secured",
+        "system_section_devices": "Devices",
+        "system_section_network": "Network",
+        "system_section_maintenance": "Maintenance",
+        "system_section_power": "Power",
         "keyboard_space": "Space",
         "keyboard_delete": "Delete",
     },
@@ -688,6 +697,15 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "wifi_error": "Netzwerkfehler: {message}",
         "wifi_key": "WLAN-Netzwerkschlüssel",
         "keyboard_shift": "Umschalten",
+        "keyboard_symbols": "Sonderzeichen",
+        "keyboard_letters": "Buchstaben",
+        "keyboard_show": "Anzeigen",
+        "keyboard_hide": "Verbergen",
+        "wifi_secured": "Gesichert",
+        "system_section_devices": "Geräte",
+        "system_section_network": "Netzwerk",
+        "system_section_maintenance": "Wartung",
+        "system_section_power": "Ein/Aus",
         "keyboard_space": "Leerzeichen",
         "keyboard_delete": "Löschen",
     },
@@ -745,17 +763,14 @@ def format_timestamp(language: str, value: str) -> str:
     return locale.toString(qt_value, pattern)
 
 
-def clock_text(language: str, value: datetime | None = None) -> str:
-    """Format the current date and time according to the selected language.
+def clock_text(value: datetime | None = None) -> str:
+    """Format the time of day."""
+    return (value or datetime.now()).strftime("%H:%M")
 
-    German QLocale day abbreviations already end with a period (``Mo.``), so the
-    pattern omits the comma after ``ddd`` to avoid ``Mo.,``.
-    """
+
+def date_text(language: str, value: datetime | None = None) -> str:
+    """Format the date according to the selected language."""
     now = value or datetime.now()
     locale = QLocale(QLocale.Language.German if language == "de" else QLocale.Language.English)
-    pattern = "ddd dd. MMM yyyy  HH:mm" if language == "de" else "ddd, dd MMM yyyy  HH:mm"
-    qt_value = QDateTime(
-        QDate(now.year, now.month, now.day),
-        QTime(now.hour, now.minute, now.second),
-    )
-    return locale.toString(qt_value, pattern)
+    pattern = "dddd, d. MMMM yyyy" if language == "de" else "dddd, d MMMM yyyy"
+    return locale.toString(QDate(now.year, now.month, now.day), pattern)

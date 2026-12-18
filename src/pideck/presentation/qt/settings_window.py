@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import TypeVar
 
-from PySide6.QtCore import QEvent, QSignalBlocker, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QFocusEvent, QHideEvent, QKeyEvent, QMouseEvent, QResizeEvent
 from PySide6.QtWidgets import (
     QBoxLayout,
@@ -33,22 +33,28 @@ from pideck.domain.input_settings import CecSettings
 from pideck.domain.keyboard_layout import KeyboardLayout
 from pideck.domain.theme import ThemeDefinition
 
+from .deferred import call_soon
 from .fullscreen import cancel_fullscreen_reassert, present_fullscreen
 from .theme import SettingsComboBox, apply_theme, configure_combo_box
 from .wallpaper import WallpaperWidget
+from .hint_highlight import highlight_hints
 from .localization import tr
+from .scaling import current_scale, scaled, set_design_size
 from .applications_page import ApplicationsPage
 from .release_notes_view import ReleaseNotesView
 from .update_rows import PasswordPrompt, PiDeckUpdateRow, UpdateRow
 
 __all__ = ["PasswordPrompt", "PiDeckUpdateRow", "SettingsWindow", "UpdateRow"]
 from .power_dialog import ConfirmationDialog, PowerDialog
+from .system_panel import CARD_MARGINS, PAGE_MARGINS
 from .toggle_switch import ToggleSwitch
 
 _ControlT = TypeVar("_ControlT", bound=QWidget)
 
+# Below this design width the controls move under their description.
+_COMPACT_WIDTH = 1500
 # Keep focused settings rows fully inside the scroll viewport on a TV.
-_SETTINGS_SCROLL_Y_MARGIN = 76
+_SETTINGS_SCROLL_Y_MARGIN = 90
 
 
 class SettingsRow(QFrame):
@@ -80,6 +86,16 @@ class SettingsRow(QFrame):
             event.accept()
             return
         super().keyPressEvent(event)
+
+    def focusInEvent(self, event: QFocusEvent) -> None:
+        """Raise the contrast of the description on the highlighted row."""
+        super().focusInEvent(event)
+        highlight_hints(self, True)
+
+    def focusOutEvent(self, event: QFocusEvent) -> None:
+        """Return the description to its muted color."""
+        super().focusOutEvent(event)
+        highlight_hints(self, False)
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         """Focus the complete row when it is clicked."""
@@ -201,7 +217,7 @@ class SettingsWindow(QDialog):
         super().resizeEvent(event)
         direction = (
             QBoxLayout.Direction.TopToBottom
-            if event.size().width() < 1080
+            if event.size().width() / current_scale(self) < _COMPACT_WIDTH
             else QBoxLayout.Direction.LeftToRight
         )
         for layout in self._appearance_row_layouts:
@@ -220,7 +236,7 @@ class SettingsWindow(QDialog):
         self.layout().addWidget(root)
 
         root_layout = QHBoxLayout(root)
-        root_layout.setContentsMargins(32, 24, 32, 24)
+        root_layout.setContentsMargins(*PAGE_MARGINS)
         root_layout.setSpacing(24)
         sidebar = self._build_sidebar(root)
         root_layout.addWidget(sidebar)
@@ -228,7 +244,7 @@ class SettingsWindow(QDialog):
         content = QFrame(root)
         content.setObjectName("settings_content")
         content_layout = QVBoxLayout(content)
-        content_layout.setContentsMargins(24, 24, 24, 24)
+        content_layout.setContentsMargins(*CARD_MARGINS)
         content_layout.setSpacing(12)
         self._page_title = QLabel(content)
         self._page_title.setObjectName("settings_heading")
@@ -263,17 +279,21 @@ class SettingsWindow(QDialog):
         """Create the vertical settings category rail."""
         sidebar = QFrame(parent)
         sidebar.setObjectName("settings_sidebar")
-        sidebar.setFixedWidth(270)
+        set_design_size(sidebar, width=330)
         layout = QVBoxLayout(sidebar)
-        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setContentsMargins(20, 36, 20, 24)
         layout.setSpacing(8)
         brand = QLabel("PiDeck", sidebar)
         brand.setObjectName("settings_brand")
         subtitle = QLabel(tr(self._language, "launcher_settings"), sidebar)
         subtitle.setObjectName("settings_sidebar_hint")
         subtitle.setWordWrap(True)
-        layout.addWidget(brand)
-        layout.addWidget(subtitle)
+        # Align the title with the labels inside the category buttons.
+        titles = QVBoxLayout()
+        titles.setContentsMargins(18, 0, 0, 0)
+        titles.addWidget(brand)
+        titles.addWidget(subtitle)
+        layout.addLayout(titles)
         layout.addSpacing(12)
         self._add_nav_button(layout, tr(self._language, "appearance"), 0)
         self._add_nav_button(layout, tr(self._language, "applications"), 1)
@@ -326,6 +346,14 @@ class SettingsWindow(QDialog):
         layout.setContentsMargins(0, 12, 14, 0)
         layout.setSpacing(12)
         return layout
+
+    @staticmethod
+    def _add_heading(layout: QVBoxLayout, heading: QLabel) -> None:
+        """Add a section heading, set apart from the section above it."""
+        holder = QVBoxLayout()
+        holder.setContentsMargins(0, 18 if layout.count() else 0, 0, 0)
+        holder.addWidget(heading)
+        layout.addLayout(holder)
 
     def _build_appearance_page(self) -> QWidget:
         """Create theme, background, snowflakes, and language controls."""
@@ -495,71 +523,42 @@ class SettingsWindow(QDialog):
         assert self._system_page is not None
         self._system_scroll, page = self._scroll_page()
         layout = self._page_layout(page)
-        display_row = self._action_row(
-            page, tr(self._language, "display"), tr(self._language, "display_description"),
-        )
-        self._display_row = display_row
-        self._display_labels = display_row.findChildren(QLabel)
-        layout.addWidget(display_row)
-        timezone_row = self._action_row(
-            page, tr(self._language, "timezone"), tr(self._language, "timezone_description"),
-        )
-        self._timezone_row = timezone_row
-        self._timezone_labels = timezone_row.findChildren(QLabel)
-        layout.addWidget(timezone_row)
-        row = self._action_row(
-            page, tr(self._language, "audio"), tr(self._language, "audio_system_description"),
-        )
-        self._audio_row = row
-        self._audio_labels = row.findChildren(QLabel)
-        layout.addWidget(row)
-        bluetooth_row = self._action_row(
-            page, tr(self._language, "bluetooth"), tr(self._language, "bluetooth_description"),
-        )
-        self._bluetooth_row = bluetooth_row
-        self._bluetooth_labels = bluetooth_row.findChildren(QLabel)
-        layout.addWidget(bluetooth_row)
-        drives_row = self._action_row(
-            page, tr(self._language, "drives"), tr(self._language, "drives_system_description"),
-        )
-        self._drives_row = drives_row
-        self._drives_labels = drives_row.findChildren(QLabel)
-        layout.addWidget(drives_row)
-        system_rows = [display_row, timezone_row, row, bluetooth_row, drives_row]
+        self._system_section_headers: dict[str, QLabel] = {}
+        controls: list[QWidget] = []
+
+        def add_section(key: str) -> None:
+            heading = QLabel(tr(self._language, key), page)
+            heading.setObjectName("settings_kicker")
+            self._system_section_headers[key] = heading
+            self._add_heading(layout, heading)
+
+        def add_row(title: str, description: str) -> tuple[SettingsRow, list[QLabel]]:
+            row = self._action_row(page, tr(self._language, title), tr(self._language, description))
+            layout.addWidget(row)
+            controls.append(row)
+            return row, row.findChildren(QLabel)
+
+        add_section("system_section_devices")
+        self._display_row, self._display_labels = add_row("display", "display_description")
+        self._audio_row, self._audio_labels = add_row("audio", "audio_system_description")
+        self._bluetooth_row, self._bluetooth_labels = add_row("bluetooth", "bluetooth_description")
+        self._drives_row, self._drives_labels = add_row("drives", "drives_system_description")
         if self._network_enabled:
-            network_row = self._action_row(
-                page, tr(self._language, "network"), tr(self._language, "network_description"),
-            )
-            self._network_row = network_row
-            self._network_labels = network_row.findChildren(QLabel)
-            layout.addWidget(network_row)
-            system_rows.append(network_row)
-        info_row = self._action_row(
-            page, tr(self._language, "system_info"), tr(self._language, "system_info_description"),
+            add_section("system_section_network")
+            self._network_row, self._network_labels = add_row("network", "network_description")
+        add_section("system_section_maintenance")
+        self._timezone_row, self._timezone_labels = add_row("timezone", "timezone_description")
+        self._system_info_row, self._system_info_labels = add_row("system_info", "system_info_description")
+        self._remote_support_row, self._remote_support_labels = add_row(
+            "remote_support", "remote_support_description",
         )
-        self._system_info_row = info_row
-        self._system_info_labels = info_row.findChildren(QLabel)
-        layout.addWidget(info_row)
-        system_rows.append(info_row)
-        remote_row = self._action_row(
-            page, tr(self._language, "remote_support"), tr(self._language, "remote_support_description"),
-        )
-        self._remote_support_row = remote_row
-        self._remote_support_labels = remote_row.findChildren(QLabel)
-        layout.addWidget(remote_row)
-        system_rows.append(remote_row)
-        self._power_rows: dict[str, QFrame] = {}
+        add_section("system_section_power")
+        self._power_rows: dict[str, SettingsRow] = {}
         self._power_labels: dict[str, list[QLabel]] = {}
         for action in ("restart", "shutdown"):
-            power_row = self._action_row(
-                page, tr(self._language, action),
-                tr(self._language, f"power_{action}_description"),
-            )
-            self._power_rows[action] = power_row
-            self._power_labels[action] = power_row.findChildren(QLabel)
-            layout.addWidget(power_row)
+            self._power_rows[action], self._power_labels[action] = add_row(action, f"power_{action}_description")
         layout.addStretch()
-        self._page_controls[self._system_page] = [*system_rows, *self._power_rows.values()]
+        self._page_controls[self._system_page] = controls
         return self._system_scroll
 
     def _build_input_page(self) -> QWidget:
@@ -590,7 +589,7 @@ class SettingsWindow(QDialog):
             keyboard_heading = QLabel(tr(self._language, "input_section_keyboard"), page)
             keyboard_heading.setObjectName("settings_kicker")
             self._input_section_headers["input_section_keyboard"] = keyboard_heading
-            layout.addWidget(keyboard_heading)
+            self._add_heading(layout, keyboard_heading)
             self._keyboard_combo = SettingsComboBox(page)
             configure_combo_box(self._keyboard_combo)
             for layout_option in KeyboardLayout:
@@ -610,7 +609,7 @@ class SettingsWindow(QDialog):
         cec_heading = QLabel(tr(self._language, "input_section_cec"), page)
         cec_heading.setObjectName("settings_kicker")
         self._input_section_headers["input_section_cec"] = cec_heading
-        layout.addWidget(cec_heading)
+        self._add_heading(layout, cec_heading)
         for key, control in (
             ("cec_enabled", self._input_enabled), ("cec_auto", self._input_auto),
             ("cec_port", self._input_port), ("cec_switch", self._input_switch),
@@ -742,6 +741,7 @@ class SettingsWindow(QDialog):
         layout.setContentsMargins(20, 16, 20, 16)
         layout.setSpacing(20)
         text = QVBoxLayout()
+        text.setSpacing(6)
         title_label = QLabel(title, row)
         title_label.setObjectName("settings_label")
         description_label = QLabel(description, row)
@@ -757,7 +757,9 @@ class SettingsWindow(QDialog):
         text.addWidget(description_label)
         layout.addLayout(text, stretch=1)
         if not action:
-            control.setMinimumWidth(220)
+            if isinstance(control, QComboBox):
+                control.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+                set_design_size(control, min_width=320)
             self._appearance_row_layouts.append(layout)
         control.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         layout.addWidget(control)
@@ -767,7 +769,7 @@ class SettingsWindow(QDialog):
         """Create a single clickable row with a themed navigation indicator."""
         indicator = QLabel("›", parent)
         indicator.setObjectName("settings_chevron")
-        indicator.setFixedWidth(32)
+        set_design_size(indicator, width=32)
         indicator.setAlignment(Qt.AlignmentFlag.AlignCenter)
         row, _ = self._control_row(parent, title, description, indicator, action=True)
         return row
@@ -1097,6 +1099,8 @@ class SettingsWindow(QDialog):
             self._network_row.setAccessibleDescription(self._network_labels[1].text())
         if self._system_page is not None:
             self._nav_buttons[self._system_page].setText(tr(self._language, "system"))
+            for key, heading in self._system_section_headers.items():
+                heading.setText(tr(self._language, key))
             self._display_labels[0].setText(tr(self._language, "display"))
             self._display_labels[1].setText(tr(self._language, "display_description"))
             self._timezone_labels[0].setText(tr(self._language, "timezone"))
@@ -1350,34 +1354,34 @@ class SettingsWindow(QDialog):
                 and self._current_page == self._pideck_page
             ):
                 # Qt reuses TabFocusReason when an About button is hidden; stay on About.
-                QTimer.singleShot(0, self._focus_first_page_control)
+                call_soon(self, self._focus_first_page_control)
         if (
             event.type() == QEvent.Type.FocusIn
             and self._system_page is not None
             and isinstance(watched, QWidget)
             and watched in self._page_controls.get(self._system_page, [])
         ):
-            self._system_scroll.ensureWidgetVisible(watched, 12, _SETTINGS_SCROLL_Y_MARGIN)
+            self._system_scroll.ensureWidgetVisible(watched, 12, scaled(_SETTINGS_SCROLL_Y_MARGIN, current_scale(self)))
         if (
             event.type() == QEvent.Type.FocusIn
             and self._input_page is not None
             and isinstance(watched, QWidget)
             and watched in self._page_controls.get(self._input_page, [])
         ):
-            self._input_scroll.ensureWidgetVisible(watched, 12, _SETTINGS_SCROLL_Y_MARGIN)
+            self._input_scroll.ensureWidgetVisible(watched, 12, scaled(_SETTINGS_SCROLL_Y_MARGIN, current_scale(self)))
         if (
             event.type() == QEvent.Type.FocusIn
             and isinstance(watched, QWidget)
             and watched in self._page_controls.get(0, [])
         ):
-            self._appearance_scroll.ensureWidgetVisible(watched, 12, _SETTINGS_SCROLL_Y_MARGIN)
+            self._appearance_scroll.ensureWidgetVisible(watched, 12, scaled(_SETTINGS_SCROLL_Y_MARGIN, current_scale(self)))
         if (
             event.type() == QEvent.Type.FocusIn
             and self._pideck_page is not None
             and isinstance(watched, QWidget)
             and watched in self._page_controls.get(self._pideck_page, [])
         ):
-            self._pideck_scroll.ensureWidgetVisible(watched, 12, _SETTINGS_SCROLL_Y_MARGIN)
+            self._pideck_scroll.ensureWidgetVisible(watched, 12, scaled(_SETTINGS_SCROLL_Y_MARGIN, current_scale(self)))
         if event.type() != QEvent.Type.KeyPress:
             return super().eventFilter(watched, event)
         key_event = event

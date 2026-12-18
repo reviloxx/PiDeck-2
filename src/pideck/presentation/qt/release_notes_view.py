@@ -10,6 +10,8 @@ from PySide6.QtWidgets import QTextBrowser, QWidget
 
 from pideck.application.pideck_updates import ReleaseNote
 
+from .scaling import set_design_size
+
 _SCROLL_KEYS = (Qt.Key.Key_Up, Qt.Key.Key_Down)
 
 
@@ -31,7 +33,7 @@ class ReleaseNotesView(QTextBrowser):
         self.setOpenExternalLinks(False)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
-        self.setMinimumHeight(220)
+        set_design_size(self, min_height=220)
 
     def set_notes(self, notes: tuple[ReleaseNote, ...]) -> None:
         """Render notes as Markdown and hide the view when there are none."""

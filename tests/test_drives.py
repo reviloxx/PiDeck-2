@@ -617,7 +617,7 @@ def test_drives_window_mounts_and_unmounts_with_controller(application: QApplica
     window = DrivesWindow(storage, DEFAULT_THEME, "en", parent, shares=shares)
     window.show()
     _wait(application, lambda: window.drives.count() == 1 and window.drives.isEnabled())
-    assert window.drives.item(0).text() == "MEDIA · 32.0 GB · exfat"
+    assert _row_widget(window).label.text() == "MEDIA · 32.0 GB · exfat"
     assert not _row_widget(window).mounted_icon.isVisible()
     assert not _row_widget(window).shared_icon.isVisible()
     window.drives.setFocus()
@@ -630,7 +630,7 @@ def test_drives_window_mounts_and_unmounts_with_controller(application: QApplica
     window.dialog.choose(DriveAction.MOUNT)
     _wait(application, lambda: storage.drives["/dev/sdb1"].mounted and window.drives.isEnabled())
     assert window.dialog is dialog and dialog.isVisible()
-    assert window.drives.item(0).text() == "MEDIA · 32.0 GB · exfat"
+    assert _row_widget(window).label.text() == "MEDIA · 32.0 GB · exfat"
     assert _row_widget(window).mounted_icon.isVisible()
     assert not _row_widget(window).shared_icon.isVisible()
     assert "/media/pideck/by-uuid/" in dialog.mount_state.text()

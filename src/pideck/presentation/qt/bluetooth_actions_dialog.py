@@ -1,6 +1,6 @@
 """Controller-friendly action menu for one Bluetooth device."""
 
-from PySide6.QtCore import QEvent, QObject, QTimer, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, Qt, Signal
 from PySide6.QtGui import QKeyEvent, QShowEvent
 from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
 
@@ -9,6 +9,7 @@ from pideck.application.ports.bluetooth import BluetoothDevice
 from pideck.application.ports.input import InputAction, InputEvent
 from pideck.domain.theme import ThemeDefinition
 
+from .deferred import call_soon
 from .localization import tr
 from .system_panel import create_system_panel, set_status
 from .theme import apply_theme
@@ -55,7 +56,7 @@ class BluetoothActionsDialog(WallpaperDialog):
         self._language = language
         # True until the Enter/OK that opened the menu has finished.
         self._opening = True
-        layout = create_system_panel(self, max_width=620, max_height=640)
+        layout = create_system_panel(self, max_width=620, fit_content=True)
         self.title = QLabel(device.name, self)
         self.title.setObjectName("settings_heading")
         layout.addWidget(self.title)
@@ -71,7 +72,6 @@ class BluetoothActionsDialog(WallpaperDialog):
         self._buttons_layout = QVBoxLayout()
         self._buttons_layout.setSpacing(10)
         layout.addLayout(self._buttons_layout)
-        layout.addStretch()
         self.buttons: list[QPushButton] = []
         self.back = self._button(tr(language, "back"), "settings_back")
         self.back.clicked.connect(self.reject)
@@ -150,7 +150,7 @@ class BluetoothActionsDialog(WallpaperDialog):
     def showEvent(self, event: QShowEvent) -> None:
         """Clear the opening guard after the current key event has settled."""
         super().showEvent(event)
-        QTimer.singleShot(0, self._finish_opening)
+        call_soon(self, self._finish_opening)
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         """Move between buttons; ignore leftover Enter; activate with Enter once ready."""

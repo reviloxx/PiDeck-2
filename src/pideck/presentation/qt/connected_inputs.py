@@ -4,15 +4,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QWidget
 
 from pideck.domain.theme import ThemeDefinition
 
 from .localization import tr
-from .theme import icon_for_path
+from .scaling import current_scale, scaled
+from .theme import symbol_pixmap
 
-_ICON_SIZE = 24
+_ICON_SIZE = 32
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,22 +33,26 @@ class ConnectedInputsStrip(QWidget):
         theme: ThemeDefinition,
         language: str,
         parent: QWidget | None = None,
+        *,
+        color: str | None = None,
     ) -> None:
         """Build empty icon slots; call ``set_inputs`` when presence changes."""
         super().__init__(parent)
         self._theme = theme
+        self._color = color
         self._language = language
         self.setObjectName("connected_inputs_strip")
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(10)
-        self._cec = self._make_icon("input_cec", "input_hint_cec")
-        self._gamepad = self._make_icon("input_gamepad", "input_hint_gamepad")
-        self._keyboard = self._make_icon("input_keyboard", "input_hint_keyboard")
+        layout.setSpacing(14)
+        self._cec = self._make_icon("input_hint_cec")
+        self._gamepad = self._make_icon("input_hint_gamepad")
+        self._keyboard = self._make_icon("input_hint_keyboard")
         for label in (self._cec, self._gamepad, self._keyboard):
             layout.addWidget(label)
         layout.addStretch(1)
+        self.set_scale(current_scale(self))
         self.set_inputs(ConnectedInputs())
 
     def set_language(self, language: str) -> None:
@@ -60,10 +65,16 @@ class ConnectedInputsStrip(QWidget):
     def set_theme(self, theme: ThemeDefinition) -> None:
         """Reload icon pixmaps after a theme change."""
         self._theme = theme
-        size = QSize(_ICON_SIZE, _ICON_SIZE)
-        self._cec.setPixmap(icon_for_path(theme.icons.get("input_cec")).pixmap(size))
-        self._gamepad.setPixmap(icon_for_path(theme.icons.get("input_gamepad")).pixmap(size))
-        self._keyboard.setPixmap(icon_for_path(theme.icons.get("input_keyboard")).pixmap(size))
+        self.set_scale(current_scale(self))
+
+    def set_scale(self, factor: float) -> None:
+        """Render the icons sharply at the scaled size."""
+        theme = self._theme
+        color = self._color or theme.colors["text"]
+        size = scaled(_ICON_SIZE, factor)
+        self._cec.setPixmap(symbol_pixmap(theme.icons.get("input_cec"), size, color))
+        self._gamepad.setPixmap(symbol_pixmap(theme.icons.get("input_gamepad"), size, color))
+        self._keyboard.setPixmap(symbol_pixmap(theme.icons.get("input_keyboard"), size, color))
 
     def set_inputs(self, inputs: ConnectedInputs) -> None:
         """Show only icons for sources that are currently connected."""
@@ -72,12 +83,11 @@ class ConnectedInputsStrip(QWidget):
         self._keyboard.setVisible(inputs.keyboard)
         self.setVisible(inputs.cec or inputs.gamepad or inputs.keyboard)
 
-    def _make_icon(self, theme_key: str, hint_key: str) -> QLabel:
+    def _make_icon(self, hint_key: str) -> QLabel:
         """Create one decorative input-source icon label."""
         label = QLabel(self)
         label.setObjectName("connected_input_icon")
         label.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        label.setPixmap(icon_for_path(self._theme.icons.get(theme_key)).pixmap(QSize(_ICON_SIZE, _ICON_SIZE)))
         label.setToolTip(tr(self._language, hint_key))
         label.hide()
         return label

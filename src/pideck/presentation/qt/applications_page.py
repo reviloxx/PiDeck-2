@@ -29,6 +29,7 @@ from pideck.domain.theme import ThemeDefinition
 from .application_actions_dialog import ApplicationActionsDialog
 from .install_row import install_status_text
 from .localization import app_description, tr
+from .scaling import adopt_scale
 from .power_dialog import ConfirmationDialog
 from .update_rows import PasswordPrompt, UpdateRow
 
@@ -211,6 +212,7 @@ class ApplicationsPage(QScrollArea):
             self._layout.insertWidget(self._layout.count() - 1, row)
             # Show now; layouts otherwise show new children later, which blocks restoring focus.
             row.show()
+            adopt_scale(row)
             self._rows[item.key] = row
             if item.configured and item.key in self._infos:
                 row.set_info(self._infos[item.key])

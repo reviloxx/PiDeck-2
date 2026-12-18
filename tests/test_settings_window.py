@@ -846,7 +846,7 @@ def test_settings_text_uses_configurable_theme_sizes(application: QApplication) 
         ),
     )
     window = SettingsWindow(configuration, theme, Path.cwd())
-    window.resize(1280, 720)
+    window.resize(1920, 1080)
     window.show()
     window._select_page(0)
     application.processEvents()

@@ -4,8 +4,10 @@ from PySide6.QtCore import QPoint, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFontMetrics, QPaintEvent, QPainter
 from PySide6.QtWidgets import QCheckBox, QWidget
 
-_TRACK_WIDTH = 52
-_TRACK_HEIGHT = 28
+from .scaling import scaled
+
+_TRACK_WIDTH = 60
+_TRACK_HEIGHT = 32
 _SPACING = 12
 
 
@@ -17,6 +19,8 @@ class ToggleSwitch(QCheckBox):
         super().__init__(parent)
         self._on_text = "On"
         self._off_text = "Off"
+        self._track = QSize(_TRACK_WIDTH, _TRACK_HEIGHT)
+        self._spacing = _SPACING
         self._colors = {
             "on": QColor("#63d6c5"),
             "off": QColor("#3a4148"),
@@ -29,6 +33,13 @@ class ToggleSwitch(QCheckBox):
         """Set the localized labels shown for each state."""
         self._on_text = on_text
         self._off_text = off_text
+        self.updateGeometry()
+        self.update()
+
+    def set_scale(self, factor: float) -> None:
+        """Resize the track and its distance to the label."""
+        self._track = QSize(scaled(_TRACK_WIDTH, factor), scaled(_TRACK_HEIGHT, factor))
+        self._spacing = scaled(_SPACING, factor)
         self.updateGeometry()
         self.update()
 
@@ -45,7 +56,8 @@ class ToggleSwitch(QCheckBox):
         """Reserve space for the track and the longer state label."""
         metrics = QFontMetrics(self.font())
         text_width = max(metrics.horizontalAdvance(self._on_text), metrics.horizontalAdvance(self._off_text))
-        return QSize(_TRACK_WIDTH + _SPACING + text_width, max(_TRACK_HEIGHT, metrics.height()) + 4)
+        width = self._track.width() + self._spacing + text_width
+        return QSize(width, max(self._track.height(), metrics.height()) + 4)
 
     def minimumSizeHint(self) -> QSize:
         """Never shrink below the complete switch and label."""
@@ -60,16 +72,18 @@ class ToggleSwitch(QCheckBox):
         del event
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        top = (self.height() - _TRACK_HEIGHT) / 2
-        track = QRectF(0, top, _TRACK_WIDTH, _TRACK_HEIGHT)
+        height = self._track.height()
+        inset = height / 9
+        top = (self.height() - height) / 2
+        track = QRectF(0, top, self._track.width(), height)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(self._colors["on"] if self.isChecked() else self._colors["off"])
-        painter.drawRoundedRect(track, _TRACK_HEIGHT / 2, _TRACK_HEIGHT / 2)
-        knob_size = _TRACK_HEIGHT - 6
-        knob_left = track.right() - knob_size - 3 if self.isChecked() else track.left() + 3
+        painter.drawRoundedRect(track, height / 2, height / 2)
+        knob_size = height - 2 * inset
+        knob_left = track.right() - knob_size - inset if self.isChecked() else track.left() + inset
         painter.setBrush(self._colors["knob"])
-        painter.drawEllipse(QRectF(knob_left, top + 3, knob_size, knob_size))
+        painter.drawEllipse(QRectF(knob_left, top + inset, knob_size, knob_size))
         painter.setPen(self._colors["text"])
         painter.setFont(self.font())
-        text_rect = self.rect().adjusted(_TRACK_WIDTH + _SPACING, 0, 0, 0)
+        text_rect = self.rect().adjusted(self._track.width() + self._spacing, 0, 0, 0)
         painter.drawText(text_rect, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, self.state_text())

@@ -4,6 +4,8 @@ from PySide6.QtCore import QRectF, QTimer, Qt
 from PySide6.QtGui import QColor, QPaintEvent, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
+from .scaling import set_design_size
+
 _STEP_DEGREES = 30
 _INTERVAL_MS = 60
 
@@ -14,7 +16,7 @@ class BusySpinner(QWidget):
     def __init__(self, size: int, parent: QWidget | None = None) -> None:
         """Create a square spinner; its color follows the theme primary color."""
         super().__init__(parent)
-        self.setFixedSize(size, size)
+        set_design_size(self, width=size, height=size)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self._color = QColor(self.palette().highlight().color())
         self._angle = 0

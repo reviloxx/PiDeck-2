@@ -2,18 +2,16 @@
 
 from datetime import datetime
 
-from pideck.presentation.qt.localization import app_description, clock_text, tr
+from pideck.presentation.qt.localization import app_description, clock_text, date_text, tr
 
 
 def test_german_clock_uses_german_date_form() -> None:
     """German dates include the German punctuation and localized names."""
     value = datetime(2026, 8, 1, 14, 30)
 
-    german = clock_text("de", value)
-    assert "." in german
-    assert ".," not in german
-    assert german.endswith("14:30")
-    assert clock_text("en", value).endswith("14:30")
+    assert date_text("de", value) == "Samstag, 1. August 2026"
+    assert date_text("en", value) == "Saturday, 1 August 2026"
+    assert clock_text(value) == "14:30"
 
 
 def test_translation_catalog_falls_back_to_english() -> None:

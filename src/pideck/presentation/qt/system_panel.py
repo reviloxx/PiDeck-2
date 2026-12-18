@@ -7,28 +7,45 @@ window has the same panel size, heading, description, status line and footer
 
 from dataclasses import dataclass
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtWidgets import (
+    QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
+)
 
-SYSTEM_PANEL_MAX_HEIGHT = 720
+from .scaling import adopt_scale, current_scale, scaled, set_design_size
+
+SYSTEM_PANEL_MAX_HEIGHT = 800
+# Insets shared by every fullscreen page and the cards on it.
+PAGE_MARGINS = (56, 44, 56, 44)
+CARD_MARGINS = (40, 36, 40, 36)
+CARD_SPACING = 16
+# Padding plus border of ``QListWidget::item`` in the stylesheet.
+_LIST_ITEM_INSET = 14
 
 
 def create_system_panel(
-    parent: QWidget, *, max_width: int = 1056, max_height: int | None = None,
+    parent: QWidget, *, max_width: int = 1056, max_height: int | None = None, fit_content: bool = False,
 ) -> QVBoxLayout:
-    """Create a centered panel constrained to the available space."""
+    """Create a centered panel constrained to the available space.
+
+    With ``fit_content`` the panel is only as tall as its content, for menus and confirmations.
+    """
     root = QHBoxLayout(parent)
-    root.setContentsMargins(56, 44, 56, 44)
+    root.setContentsMargins(*PAGE_MARGINS)
     panel = QFrame(parent)
     panel.setObjectName("system_settings_panel")
-    panel.setMaximumWidth(max_width)
-    if max_height is not None:
-        panel.setMaximumHeight(max_height)
+    if max_height is None:
+        set_design_size(panel, max_width=max_width)
+    else:
+        set_design_size(panel, max_width=max_width, max_height=max_height)
     panel.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-    root.addWidget(panel)
+    if fit_content:
+        root.addWidget(panel, 0, Qt.AlignmentFlag.AlignVCenter)
+    else:
+        root.addWidget(panel)
     layout = QVBoxLayout(panel)
-    layout.setContentsMargins(40, 34, 40, 28)
-    layout.setSpacing(14)
+    layout.setContentsMargins(*CARD_MARGINS)
+    layout.setSpacing(CARD_SPACING)
     return layout
 
 
@@ -58,7 +75,7 @@ def build_system_window(parent: QWidget, title: str, description: str) -> System
     status.hide()
     layout.addWidget(status)
     content = QVBoxLayout()
-    content.setSpacing(14)
+    content.setSpacing(CARD_SPACING)
     layout.addLayout(content, stretch=1)
     footer = QHBoxLayout()
     footer.addStretch()
@@ -73,6 +90,15 @@ def add_action_button(parent: QWidget, layout: QHBoxLayout, text: str, *, back: 
     button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
     layout.addWidget(button)
     return button
+
+
+def set_row_widget(rows: QListWidget, item: QListWidgetItem, row: QWidget) -> None:
+    """Show ``row`` in a list item that leaves room for the styled item insets."""
+    adopt_scale(row)
+    size = row.sizeHint()
+    inset = scaled(_LIST_ITEM_INSET, current_scale(rows))
+    item.setSizeHint(QSize(size.width(), size.height() + 2 * inset))
+    rows.setItemWidget(item, row)
 
 
 def set_status(label: QLabel, text: str, *, error: bool = False) -> None:

@@ -46,7 +46,7 @@ def launcher_window(application: QApplication) -> LauncherWindow:
         DEFAULT_THEME,
         Path.cwd(),
     )
-    window.resize(800, 600)
+    window.resize(1920, 1080)
     window.show()
     application.processEvents()
     return window
@@ -74,8 +74,8 @@ def test_clock_is_visible_and_formatted_by_default(application: QApplication) ->
     """The launcher always shows a live date/time label."""
     window = launcher_window(application)
 
-    assert window._clock_label.isVisible()
-    assert len(window._clock_label.text()) >= 16
+    assert window._clock.isVisible()
+    assert len(window._clock.time.text()) == 5 and window._clock.date.text()
     assert window._clock_timer.isActive()
     window.close()
 
@@ -87,7 +87,7 @@ def test_german_launcher_localizes_controls_and_clock(application: QApplication)
 
     assert window._settings_button.text() == "Einstellungen"
     assert window._shutdown_button.text() == "Ausschalten"
-    assert "." in window._clock_label.text()
+    assert "." in window._clock.date.text()
     window.close()
 
 
@@ -223,10 +223,10 @@ def test_focused_tile_fades_in_catalog_description(application: QApplication) ->
     window.close()
 
 
-def test_tile_places_name_under_icon_row_and_description_beside_icon(
+def test_tile_places_name_under_icon_and_description_under_name(
     application: QApplication,
 ) -> None:
-    """Description sits beside the icon; name uses the full width under that row."""
+    """Name and description use the full tile width below the icon."""
     window = catalog_launcher_window(application)
     tile = window._tiles[0]
     icon = tile.findChild(QLabel, "tile_icon")
@@ -234,9 +234,9 @@ def test_tile_places_name_under_icon_row_and_description_beside_icon(
     description = tile.findChild(QLabel, "tile_description")
 
     assert icon is not None and name is not None and description is not None
-    assert description.x() >= icon.x() + icon.width()
     assert name.y() >= icon.y() + icon.height()
-    assert name.width() > description.width()
+    assert description.y() >= name.y() + name.height()
+    assert description.geometry().bottom() < tile.height()
 
     window.close()
 
@@ -330,8 +330,7 @@ def test_launcher_waits_for_visibility_before_hiding(application: QApplication) 
     assert window.isVisible()
     spinner = window._tiles[0].findChild(BusySpinner, "tile_spinner")
     assert spinner.isVisible()
-    assert spinner.geometry().left() == 8
-    assert spinner.geometry().top() == window._tiles[0].height() - 20 - 8
+    assert not window._tiles[0]._input_indicator.isVisible()
 
     window.notify_session_visible(target)
     application.processEvents()

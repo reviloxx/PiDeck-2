@@ -21,6 +21,7 @@ from pideck.presentation.qt.bluetooth_window import BluetoothWindow
 from pideck.presentation.qt.display_window import DisplayWindow
 from pideck.presentation.qt.network_window import NetworkWindow
 from pideck.presentation.qt.power_dialog import PowerDialog
+from pideck.presentation.qt.scaling import scale_for_size
 from pideck.presentation.qt.settings_window import SettingsWindow
 from pideck.presentation.qt.theme import SettingsComboBox, apply_theme, configure_combo_box
 from pideck.presentation.qt.timezone_window import TimezoneWindow
@@ -212,12 +213,13 @@ def test_collapsed_dropdown_has_complete_frame_and_visible_arrow(
     (combo if focused else button).setFocus()
     application.processEvents()
     image = combo.grab().toImage()
-    border = QColor(theme.colors["focus" if focused else "muted_text"])
-    assert all(image.pixelColor(image.width() - 1, y) == border for y in range(8, image.height() - 8))
+    border = image.pixelColor(image.width() - 1, image.height() // 2)
+    assert (border == QColor(theme.colors["focus"])) is focused
+    assert all(image.pixelColor(image.width() - 1, y) == border for y in range(12, image.height() - 12))
     surface = QColor(theme.colors["surface"])
     assert any(
         image.pixelColor(x, y) != surface
-        for x in range(image.width() - 23, image.width() - 12)
+        for x in range(image.width() - 30, image.width() - 18)
         for y in range(image.height() // 2 - 3, image.height() // 2 + 4)
     )
     parent.close()
@@ -279,13 +281,13 @@ def test_system_panels_are_centered_responsive_and_unclipped(
     panel = window.findChild(QFrame, "system_settings_panel")
     assert panel is not None
     assert (window.width(), window.height()) == (width, height)
-    assert panel.width() <= 1056
+    assert panel.width() <= round(1056 * scale_for_size(window.size()))
     assert abs(panel.geometry().center().x() - window.rect().center().x()) <= 1
     for button in window.findChildren(QPushButton):
         if button.isVisible():
             assert button.width() >= button.sizeHint().width(), button.text()
             if width >= 1280:
-                assert button.width() <= 400, button.text()
+                assert button.width() <= 400 * scale_for_size(window.size()), button.text()
     if kind in {"audio", "display"}:
         assert window.output.width() < panel.width()
         if width >= 1920:

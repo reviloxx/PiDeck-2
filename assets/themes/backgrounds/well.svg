@@ -13,10 +13,15 @@
       <stop offset="55%" stop-color="__BACKGROUND__" stop-opacity="0"/>
       <stop offset="100%" stop-color="__BACKGROUND__" stop-opacity="0.72"/>
     </radialGradient>
+    <radialGradient id="bloom">
+      <stop offset="0%" stop-color="__RUNNING__" stop-opacity="0.08"/>
+      <stop offset="50%" stop-color="__RUNNING__" stop-opacity="0.029"/>
+      <stop offset="100%" stop-color="__RUNNING__" stop-opacity="0"/>
+    </radialGradient>
   </defs>
   <rect width="1920" height="1080" fill="__BACKGROUND__"/>
   <rect width="1920" height="1080" fill="url(#well)"/>
   <rect width="1920" height="1080" fill="url(#core)"/>
-  <circle cx="960" cy="430" r="220" fill="__RUNNING__" fill-opacity="0.06"/>
+  <circle cx="960" cy="430" r="480" fill="url(#bloom)"/>
   <rect width="1920" height="1080" fill="url(#vignette)"/>
 </svg>

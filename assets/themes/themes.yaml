@@ -11,11 +11,11 @@ themes:
     running: '#b89be0'
     error: '#e07a8a'
   fonts:
-    family: DejaVu Sans
-    heading_size: 28
-    body_size: 18
-    settings_body_size: 22
-    settings_heading_size: 30
+    family: Inter
+    heading_size: 36
+    body_size: 22
+    settings_body_size: 24
+    settings_heading_size: 34
   icons:
     settings: ../assets/icons/settings.svg
     power: ../assets/icons/power.svg
@@ -29,8 +29,8 @@ themes:
     network_wifi: ../assets/icons/network-wifi.svg
   wallpaper: ../assets/themes/aurora/wallpaper.svg
   tile:
-    width: 240
-    height: 135
+    width: 400
+    height: 225
     gap: 32
   animation:
     duration_ms: 180
@@ -47,11 +47,11 @@ themes:
     running: '#f2b880'
     error: '#ed7777'
   fonts:
-    family: DejaVu Sans
-    heading_size: 28
-    body_size: 18
-    settings_body_size: 22
-    settings_heading_size: 30
+    family: Inter
+    heading_size: 36
+    body_size: 22
+    settings_body_size: 24
+    settings_heading_size: 34
   icons:
     settings: ../assets/icons/settings.svg
     power: ../assets/icons/power.svg
@@ -65,8 +65,8 @@ themes:
     network_wifi: ../assets/icons/network-wifi.svg
   wallpaper: ../assets/themes/default/wallpaper.svg
   tile:
-    width: 240
-    height: 135
+    width: 400
+    height: 225
     gap: 32
   animation:
     duration_ms: 180
@@ -83,11 +83,11 @@ themes:
     running: '#d4a574'
     error: '#e07870'
   fonts:
-    family: DejaVu Sans
-    heading_size: 28
-    body_size: 18
-    settings_body_size: 22
-    settings_heading_size: 30
+    family: Inter
+    heading_size: 36
+    body_size: 22
+    settings_body_size: 24
+    settings_heading_size: 34
   icons:
     settings: ../assets/icons/settings.svg
     power: ../assets/icons/power.svg
@@ -101,8 +101,8 @@ themes:
     network_wifi: ../assets/icons/network-wifi.svg
   wallpaper: ../assets/themes/ember/wallpaper.svg
   tile:
-    width: 240
-    height: 135
+    width: 400
+    height: 225
     gap: 32
   animation:
     duration_ms: 180
@@ -119,11 +119,11 @@ themes:
     running: '#c4a574'
     error: '#d47878'
   fonts:
-    family: DejaVu Sans
-    heading_size: 28
-    body_size: 18
-    settings_body_size: 22
-    settings_heading_size: 30
+    family: Inter
+    heading_size: 36
+    body_size: 22
+    settings_body_size: 24
+    settings_heading_size: 34
   icons:
     settings: ../assets/icons/settings.svg
     power: ../assets/icons/power.svg
@@ -137,8 +137,8 @@ themes:
     network_wifi: ../assets/icons/network-wifi.svg
   wallpaper: ../assets/themes/nordic/wallpaper.svg
   tile:
-    width: 240
-    height: 135
+    width: 400
+    height: 225
     gap: 32
   animation:
     duration_ms: 180
@@ -155,11 +155,11 @@ themes:
     running: '#b86e2c'
     error: '#c44545'
   fonts:
-    family: DejaVu Sans
-    heading_size: 28
-    body_size: 18
-    settings_body_size: 22
-    settings_heading_size: 30
+    family: Inter
+    heading_size: 36
+    body_size: 22
+    settings_body_size: 24
+    settings_heading_size: 34
   icons:
     settings: ../assets/icons/settings.svg
     power: ../assets/icons/power.svg
@@ -173,8 +173,8 @@ themes:
     network_wifi: ../assets/icons/network-wifi.svg
   wallpaper: ../assets/themes/daylight/wallpaper.svg
   tile:
-    width: 240
-    height: 135
+    width: 400
+    height: 225
     gap: 32
   animation:
     duration_ms: 180

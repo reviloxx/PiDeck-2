@@ -122,7 +122,7 @@ def test_overlay_shows_home_chrome_and_confirmation(application: QApplication) -
     assert "?" not in overlay._message.text()
     assert overlay.confirm_button.text() == "Return home"
     assert overlay.cancel_button.text() == "Cancel"
-    assert overlay._clock_label.text()
+    assert overlay._clock.time.text()
     overlay.hide()
 
 

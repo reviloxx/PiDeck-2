@@ -5,6 +5,7 @@ X server start their own isolated one (see ``test_x11_appliance.py``).
 """
 
 import atexit
+import json
 import os
 from pathlib import Path
 import shutil
@@ -16,6 +17,13 @@ atexit.register(shutil.rmtree, _HOME, ignore_errors=True)
 _RUNTIME = _HOME / "run"
 _RUNTIME.mkdir(mode=0o700)
 
+# The interface is designed at 1080p; the plugin's own default screen is 800x800.
+_SCREEN = _HOME / "screen.json"
+_SCREEN.write_text(json.dumps({"screens": [{
+    "name": "TV", "x": 0, "y": 0, "width": 1920, "height": 1080,
+    "logicalDpi": 96, "logicalBaseDpi": 96, "dpr": 1,
+}]}), encoding="utf-8")
+
 for _name in ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"):
     os.environ.pop(_name, None)
 for _name in [name for name in os.environ if name.startswith(("PIDECK_", "XDG_"))]:
@@ -24,7 +32,7 @@ for _name in [name for name in os.environ if name.startswith(("PIDECK_", "XDG_")
 os.environ.update(
     HOME=str(_HOME),
     XDG_RUNTIME_DIR=str(_RUNTIME),
-    QT_QPA_PLATFORM="offscreen",
+    QT_QPA_PLATFORM=f"offscreen:configfile={_SCREEN}",
 )
 
 import pytest  # noqa: E402

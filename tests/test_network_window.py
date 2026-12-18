@@ -14,6 +14,7 @@ from pideck.application.ports.input import InputAction, InputEvent
 from pideck.application.ports.network import NetworkError, WiredLink, WirelessNetwork
 from pideck.infrastructure.config.defaults import DEFAULT_THEME
 from pideck.infrastructure.config.parser import YamlConfigurationParser
+from pideck.presentation.qt.glyphs import Glyph, GlyphLabel
 from pideck.presentation.qt.localization import tr
 from pideck.presentation.qt.network_window import (
     NetworkWindow,
@@ -80,7 +81,7 @@ def test_wireless_setup_controller_key_entry(application: QApplication) -> None:
     assert window.networks.isVisible()
     assert window.networks.count() == 1
     assert window.link_summary.title.text() == tr("en", "network_disconnected")
-    assert window.link_summary.status.text() == tr("en", "network_disconnected")
+    assert not window.link_summary.status.isVisible()
     assert not window.link_summary.detail.isVisible()
     assert not window.status.isVisible()
     window.networks.setFocus()
@@ -321,7 +322,7 @@ def test_wifi_connected_marks_summary_and_row(application: QApplication) -> None
     assert row is not None
     labels = [child.text() for child in row.findChildren(QLabel)]
     assert "Living room" in labels
-    assert "✓" in labels
+    assert Glyph.CHECK in {glyph.glyph for glyph in row.findChildren(GlyphLabel)}
     assert not window.status.isVisible()
     window.close()
     parent.close()

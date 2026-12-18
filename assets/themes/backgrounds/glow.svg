@@ -4,10 +4,25 @@
       <stop offset="0%" stop-color="__SURFACE__" stop-opacity="0.7"/>
       <stop offset="100%" stop-color="__SURFACE__" stop-opacity="0"/>
     </radialGradient>
+    <radialGradient id="right">
+      <stop offset="0%" stop-color="__PRIMARY__" stop-opacity="0.16"/>
+      <stop offset="50%" stop-color="__PRIMARY__" stop-opacity="0.058"/>
+      <stop offset="100%" stop-color="__PRIMARY__" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="left">
+      <stop offset="0%" stop-color="__RUNNING__" stop-opacity="0.12"/>
+      <stop offset="50%" stop-color="__RUNNING__" stop-opacity="0.043"/>
+      <stop offset="100%" stop-color="__RUNNING__" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="low">
+      <stop offset="0%" stop-color="__SURFACE__" stop-opacity="0.75"/>
+      <stop offset="50%" stop-color="__SURFACE__" stop-opacity="0.27"/>
+      <stop offset="100%" stop-color="__SURFACE__" stop-opacity="0"/>
+    </radialGradient>
   </defs>
   <rect width="1920" height="1080" fill="__BACKGROUND__"/>
   <rect width="1920" height="1080" fill="url(#glow)"/>
-  <circle cx="1540" cy="180" r="260" fill="__PRIMARY__" fill-opacity="0.1"/>
-  <circle cx="420" cy="220" r="220" fill="__RUNNING__" fill-opacity="0.08"/>
-  <circle cx="260" cy="860" r="320" fill="__SURFACE__" fill-opacity="0.45"/>
+  <circle cx="1540" cy="180" r="620" fill="url(#right)"/>
+  <circle cx="420" cy="220" r="560" fill="url(#left)"/>
+  <circle cx="260" cy="860" r="680" fill="url(#low)"/>
 </svg>

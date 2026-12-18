@@ -1,7 +1,7 @@
 """Update status rows and the package password prompt shared by settings pages."""
 
 from PySide6.QtCore import QEvent, Qt, Signal
-from PySide6.QtGui import QKeyEvent
+from PySide6.QtGui import QFocusEvent, QKeyEvent
 from PySide6.QtWidgets import (
     QBoxLayout,
     QFrame,
@@ -20,11 +20,12 @@ from pideck.application.ports.updates import UpdateInfo, UpdateStatus
 from pideck.domain.theme import ThemeDefinition
 
 from .localization import format_timestamp, tr
+from .hint_highlight import highlight_hints
 from .spinner import BusySpinner
 from .theme import apply_theme
 from .wallpaper import WallpaperDialog
 
-_UPDATE_SPINNER_SIZE = 22
+_UPDATE_SPINNER_SIZE = 24
 
 
 class UpdateRow(QFrame):
@@ -82,10 +83,12 @@ class UpdateRow(QFrame):
         # Fixed stretch ratios keep the name, version and status columns aligned across rows.
         layout.setSpacing(16)
         name_layout = QVBoxLayout()
+        name_layout.setSpacing(4)
         name_layout.addWidget(name)
         name_layout.addWidget(self.detail_label)
         layout.addLayout(name_layout, stretch=2)
         version_layout = QVBoxLayout()
+        version_layout.setSpacing(4)
         version_layout.addWidget(self.version_label)
         version_layout.addWidget(self.build_label)
         version_layout.addWidget(self.progress_bar)
@@ -105,6 +108,16 @@ class UpdateRow(QFrame):
         self._layout.setDirection(
             QBoxLayout.Direction.TopToBottom if compact else QBoxLayout.Direction.LeftToRight
         )
+
+    def focusInEvent(self, event: QFocusEvent) -> None:
+        """Raise the contrast of secondary text on the highlighted row."""
+        super().focusInEvent(event)
+        highlight_hints(self, True)
+
+    def focusOutEvent(self, event: QFocusEvent) -> None:
+        """Return secondary text to its muted color."""
+        super().focusOutEvent(event)
+        highlight_hints(self, False)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         """Activate or cancel this update with Enter or Space."""

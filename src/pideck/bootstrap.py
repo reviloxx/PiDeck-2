@@ -425,8 +425,10 @@ def build_launcher_window(
     from pideck.application.launcher import LauncherController
     from pideck.presentation.qt.launcher_window import LauncherWindow
 
+    from pideck.presentation.qt.fonts import load_shipped_fonts
     from pideck.presentation.qt.theme import set_active_background
 
+    load_shipped_fonts(asset_root)
     controller = LauncherController(dependencies.configuration)
     theme = dependencies.theme_repository.get(dependencies.configuration.home.theme)
     set_active_background(dependencies.configuration.home.background, asset_root)

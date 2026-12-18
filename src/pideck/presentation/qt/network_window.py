@@ -7,8 +7,8 @@ import logging
 from PySide6.QtCore import QEvent, Qt, QTimer, Signal
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import (
-    QApplication, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
-    QListWidget, QListWidgetItem, QPushButton, QVBoxLayout, QWidget,
+    QApplication, QDialog, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
+    QPushButton, QVBoxLayout, QWidget,
 )
 
 from pideck.application.ports.input import InputAction, InputEvent
@@ -16,27 +16,18 @@ from pideck.application.ports.network import NetworkError, NetworkGateway, Wired
 from pideck.domain.keyboard_layout import DEFAULT_KEYBOARD_LAYOUT, KeyboardLayout
 from pideck.domain.theme import ThemeDefinition
 
-from .backspace_back import BACKSPACE_EDITS_TEXT
+from .glyphs import Glyph, GlyphLabel, signal_level
 from .localization import tr
-from .on_screen_keyboard import ON_SCREEN_COLUMNS, key_label, on_screen_characters, shifted
-from .system_panel import add_action_button, build_system_window, set_status
-from .theme import apply_theme, icon_for_path
+from .scaling import current_scale, scaled
+from .system_panel import add_action_button, build_system_window, set_row_widget, set_status
+from .theme import apply_theme, symbol_pixmap
 from .wallpaper import WallpaperDialog
+from .wireless_key_dialog import WirelessKeyDialog
 
 
 _LOGGER = logging.getLogger(__name__)
 _SUMMARY_ICON_SIZE = 48
-_ROW_MARK_SIZE = 22
 _LINK_POLL_MS = 1000
-
-
-def _signal_bars(percent: int) -> str:
-    """Return a compact 1–3 bar indicator for Wi-Fi signal strength."""
-    if percent >= 66:
-        return "▂▄█"
-    if percent >= 33:
-        return "▂▄▁"
-    return "▂▁▁"
 
 
 def format_link_speed(language: str, speed_mbps: int) -> str:
@@ -53,6 +44,7 @@ class NetworkLinkSummary(QFrame):
         super().__init__(parent)
         self._theme = theme
         self._language = language
+        self._icon_key = "network_wifi"
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setObjectName("network_status_card")
         layout = QHBoxLayout(self)
@@ -60,7 +52,6 @@ class NetworkLinkSummary(QFrame):
         layout.setSpacing(16)
         self.icon = QLabel(self)
         self.icon.setObjectName("network_card_icon")
-        self.icon.setFixedSize(_SUMMARY_ICON_SIZE, _SUMMARY_ICON_SIZE)
         self.icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.icon, alignment=Qt.AlignmentFlag.AlignVCenter)
         text = QVBoxLayout()
@@ -84,8 +75,9 @@ class NetworkLinkSummary(QFrame):
         connected: bool,
     ) -> None:
         """Refresh icon, title, status, and optional IP detail from the latest link state."""
+        self.status.show()
         if wired is not None:
-            icon_key = "network_ethernet"
+            self._icon_key = "network_ethernet"
             self.title.setText(tr(self._language, "network_ethernet_label"))
             if wired.speed_mbps is not None:
                 speed = format_link_speed(self._language, wired.speed_mbps)
@@ -98,7 +90,7 @@ class NetworkLinkSummary(QFrame):
             self.detail.setText(address)
             self.detail.setVisible(bool(address))
         else:
-            icon_key = "network_wifi"
+            self._icon_key = "network_wifi"
             active = next((network for network in networks if network.connected), None)
             if active is not None:
                 self.title.setText(active.ssid)
@@ -108,18 +100,23 @@ class NetworkLinkSummary(QFrame):
                 self.status.setText(tr(self._language, "system_info_link_connected"))
             else:
                 self.title.setText(tr(self._language, "network_disconnected"))
-                self.status.setText(tr(self._language, "network_disconnected"))
+                self.status.clear()
+            self.status.setVisible(bool(self.status.text()))
             self.detail.clear()
             self.detail.hide()
+        self.set_scale(current_scale(self))
+
+    def set_scale(self, factor: float) -> None:
+        """Render the link icon sharply at the scaled size."""
+        size = scaled(_SUMMARY_ICON_SIZE, factor)
+        self.icon.setFixedSize(size, size)
         self.icon.setPixmap(
-            icon_for_path(self._theme.icons.get(icon_key)).pixmap(
-                _SUMMARY_ICON_SIZE, _SUMMARY_ICON_SIZE,
-            )
+            symbol_pixmap(self._theme.icons.get(self._icon_key), size, self._theme.colors["text"])
         )
 
 
 class WifiNetworkRow(QWidget):
-    """Compact access-point row: SSID, optional lock, signal bars, connected mark."""
+    """Compact access-point row: SSID, connected mark, optional lock, signal bars."""
 
     def __init__(
         self,
@@ -130,131 +127,18 @@ class WifiNetworkRow(QWidget):
         super().__init__(parent)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setContentsMargins(4, 0, 4, 0)
         layout.setSpacing(12)
-        if network.requires_key:
-            lock = QLabel("🔒", self)
-            lock.setObjectName("settings_label")
-            lock.setFixedWidth(_ROW_MARK_SIZE)
-            layout.addWidget(lock)
         self.label = QLabel(network.ssid, self)
         self.label.setObjectName("settings_body")
         layout.addWidget(self.label, stretch=1)
-        bars = QLabel(_signal_bars(network.signal), self)
-        bars.setObjectName("settings_label")
-        layout.addWidget(bars)
         if network.connected:
-            mark = QLabel("✓", self)
-            mark.setObjectName("settings_label")
-            mark.setFixedWidth(_ROW_MARK_SIZE)
-            layout.addWidget(mark)
-
-
-class WirelessKeyDialog(QDialog):
-    """Collect a wireless key using either a physical or on-screen keyboard."""
-
-    def __init__(
-        self, theme: ThemeDefinition, language: str, parent: QWidget,
-        *, title_key: str = "wifi_key", max_length: int = 64,
-        keyboard_layout: KeyboardLayout = DEFAULT_KEYBOARD_LAYOUT,
-    ) -> None:
-        """Create a masked key editor with controller-navigable character keys."""
-        super().__init__(parent)
-        self.setWindowTitle(tr(language, title_key))
-        self.setModal(True)
-        self.setProperty(BACKSPACE_EDITS_TEXT, True)
-        self._keys: list[QPushButton] = []
-        self._shifted = False
-        layout = QVBoxLayout(self)
-        title = QLabel(tr(language, title_key), self)
-        title.setObjectName("settings_heading")
-        layout.addWidget(title)
-        self.entry = QLineEdit(self)
-        self.entry.setObjectName("password_input")
-        self.entry.setEchoMode(QLineEdit.EchoMode.Password)
-        self.entry.setMaxLength(max_length)
-        self.entry.installEventFilter(self)
-        layout.addWidget(self.entry)
-        grid = QGridLayout()
-        characters = on_screen_characters(keyboard_layout)
-        self._characters = characters
-        for index, character in enumerate(characters):
-            button = QPushButton(key_label(character), self)
-            button.setObjectName("network_key")
-            button.setMinimumWidth(38)
-            button.clicked.connect(lambda checked=False, position=index: self.entry.insert(self._character(position)))
-            button.installEventFilter(self)
-            self._keys.append(button)
-            grid.addWidget(button, index // ON_SCREEN_COLUMNS, index % ON_SCREEN_COLUMNS)
-        layout.addLayout(grid)
-        actions = QHBoxLayout()
-        for label, action in (
-            (tr(language, "keyboard_shift"), self._shift),
-            (tr(language, "keyboard_space"), lambda: self.entry.insert(" ")),
-            (tr(language, "keyboard_delete"), self.entry.backspace),
-            (tr(language, "cancel"), self.reject),
-            (tr(language, "continue"), self.accept),
-        ):
-            button = QPushButton(label, self)
-            button.setObjectName("settings_footer")
-            button.clicked.connect(action)
-            button.installEventFilter(self)
-            self._keys.append(button)
-            actions.addWidget(button)
-        layout.addLayout(actions)
-        apply_theme(self, theme)
-        self._keys[0].setFocus(Qt.FocusReason.OtherFocusReason)
-
-    def _character(self, index: int) -> str:
-        """Return the character typed by the key at ``index`` in the current shift state."""
-        character = self._characters[index]
-        return shifted(character) if self._shifted else character
-
-    def _shift(self) -> None:
-        """Toggle uppercase letters without changing punctuation."""
-        self._shifted = not self._shifted
-        for index, button in enumerate(self._keys[:len(self._characters)]):
-            button.setText(key_label(self._character(index)))
-
-    def eventFilter(self, watched: object, event: QEvent) -> bool:
-        """Move focus predictably between the on-screen keys."""
-        if event.type() != QEvent.Type.KeyPress or not isinstance(event, QKeyEvent):
-            return super().eventFilter(watched, event)
-        if watched is self.entry:
-            if event.key() == Qt.Key.Key_Down:
-                self._keys[0].setFocus(Qt.FocusReason.OtherFocusReason)
-                return True
-            if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
-                self.accept()
-                return True
-            return super().eventFilter(watched, event)
-        if watched not in self._keys:
-            return super().eventFilter(watched, event)
-        index = self._keys.index(watched)
-        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
-            self._keys[index].click()
-            return True
-        if event.key() == Qt.Key.Key_Backspace:
-            self.entry.backspace()
-            return True
-        character_count = len(self._characters)
-        key = event.key()
-        target = index
-        if key == Qt.Key.Key_Left:
-            target = max(0, index - 1)
-        elif key == Qt.Key.Key_Right:
-            target = min(len(self._keys) - 1, index + 1)
-        elif key == Qt.Key.Key_Up:
-            if index < ON_SCREEN_COLUMNS:
-                self.entry.setFocus(Qt.FocusReason.OtherFocusReason)
-                return True
-            target = max(0, index - ON_SCREEN_COLUMNS) if index < character_count else character_count - 1
-        elif key == Qt.Key.Key_Down:
-            target = min(index + ON_SCREEN_COLUMNS, character_count) if index < character_count else index
-        else:
-            return super().eventFilter(watched, event)
-        self._keys[target].setFocus(Qt.FocusReason.OtherFocusReason)
-        return True
+            layout.addWidget(GlyphLabel(Glyph.CHECK, tr(language, "wifi_connected"), self))
+        if network.requires_key:
+            layout.addWidget(GlyphLabel(Glyph.LOCK, tr(language, "wifi_secured"), self))
+        layout.addWidget(GlyphLabel(
+            Glyph.SIGNAL, f"{network.signal} %", self, level=signal_level(network.signal),
+        ))
 
 
 class NetworkWindow(WallpaperDialog):
@@ -405,13 +289,13 @@ class NetworkWindow(WallpaperDialog):
             item = QListWidgetItem(self.networks)
             item.setData(Qt.ItemDataRole.UserRole, network)
             row = WifiNetworkRow(network, self._language, parent=self.networks)
-            item.setSizeHint(row.sizeHint())
-            self.networks.setItemWidget(item, row)
+            set_row_widget(self.networks, item, row)
         self.networks.setFocusPolicy(Qt.FocusPolicy.StrongFocus if networks else Qt.FocusPolicy.NoFocus)
         if networks:
             self.networks.setCurrentRow(0)
             self.networks.setFocus(Qt.FocusReason.OtherFocusReason)
         else:
+            set_status(self.status, tr(self._language, "wifi_empty"))
             self.rescan.setFocus(Qt.FocusReason.OtherFocusReason)
 
     def _activate(self, item: QListWidgetItem) -> None:

@@ -31,8 +31,11 @@ from .blurred_backdrop import (
 )
 from .connected_inputs import ConnectedInputs, ConnectedInputsStrip
 from .fullscreen import cancel_fullscreen_reassert, present_fullscreen
-from .localization import clock_text, tr
-from .theme import SettingsComboBox, apply_theme, configure_combo_box
+from .clock_label import ClockLabel
+from .localization import tr
+from .scaling import set_design_size
+from .system_panel import CARD_MARGINS, CARD_SPACING, PAGE_MARGINS
+from .theme import ON_DARK_TEXT, SettingsComboBox, apply_theme, configure_combo_box
 
 # Re-export blur helpers for existing tests and callers.
 __all__ = [
@@ -87,18 +90,16 @@ class SessionOverlay(QDialog):
         self._backdrop_label.lower()
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(56, 44, 56, 44)
+        root.setContentsMargins(*PAGE_MARGINS)
         root.setSpacing(0)
 
         header = QHBoxLayout()
         title = QLabel("PiDeck", self)
         title.setObjectName("launcher_title")
-        header.addWidget(title)
+        header.addWidget(title, 0, Qt.AlignmentFlag.AlignTop)
         header.addStretch()
-        self._clock_label = QLabel(self)
-        self._clock_label.setObjectName("launcher_clock")
-        self._clock_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        header.addWidget(self._clock_label)
+        self._clock = ClockLabel(language, self)
+        header.addWidget(self._clock)
         root.addLayout(header)
 
         root.addStretch(1)
@@ -106,11 +107,10 @@ class SessionOverlay(QDialog):
         center.addStretch(1)
         self._card = QFrame(self)
         self._card.setObjectName("session_overlay_card")
-        self._card.setMinimumWidth(560)
-        self._card.setMaximumWidth(760)
+        set_design_size(self._card, min_width=760, max_width=760)
         card_layout = QVBoxLayout(self._card)
-        card_layout.setContentsMargins(40, 34, 40, 28)
-        card_layout.setSpacing(14)
+        card_layout.setContentsMargins(*CARD_MARGINS)
+        card_layout.setSpacing(CARD_SPACING)
 
         self._heading = QLabel(tr(language, "session_overlay_title"), self._card)
         self._heading.setObjectName("settings_heading")
@@ -124,7 +124,7 @@ class SessionOverlay(QDialog):
         # Shared full-width action column: equal buttons, then muted rate control.
         actions = QVBoxLayout()
         actions.setContentsMargins(0, 0, 0, 0)
-        actions.setSpacing(14)
+        actions.setSpacing(CARD_SPACING)
 
         buttons = QHBoxLayout()
         buttons.setContentsMargins(0, 0, 0, 0)
@@ -167,7 +167,7 @@ class SessionOverlay(QDialog):
         root.addStretch(1)
 
         footer = QHBoxLayout()
-        self._connected_inputs = ConnectedInputsStrip(theme, language, self)
+        self._connected_inputs = ConnectedInputsStrip(theme, language, self, color=ON_DARK_TEXT)
         footer.addWidget(
             self._connected_inputs, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
         )
@@ -344,7 +344,7 @@ class SessionOverlay(QDialog):
 
     def _update_clock(self) -> None:
         """Refresh the date and time using the local system timezone."""
-        self._clock_label.setText(clock_text(self._language))
+        self._clock.refresh()
 
     def _request_return(self) -> None:
         """Hide first so the launcher can restore without the overlay on top."""

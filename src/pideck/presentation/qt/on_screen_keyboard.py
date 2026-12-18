@@ -10,6 +10,8 @@ from pideck.domain.keyboard_layout import KeyboardLayout
 
 
 ON_SCREEN_COLUMNS = 10
+# The first rows hold digits and letters; all following rows form the symbols page.
+LETTER_ROWS = 4
 
 _LAYOUTS: dict[KeyboardLayout, str] = {
     KeyboardLayout.GERMAN: (

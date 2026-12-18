@@ -13,6 +13,7 @@ from pideck.domain.system_info import SystemInfo
 from pideck.domain.theme import ThemeDefinition
 
 from .localization import tr
+from .scaling import adopt_scale, set_design_size
 from .system_info_format import Section, system_info_sections
 from .system_panel import add_action_button, build_system_window, set_status
 from .theme import apply_theme
@@ -95,21 +96,19 @@ class SystemInfoWindow(WallpaperDialog):
         grid.setHorizontalSpacing(32)
         grid.setVerticalSpacing(8)
         grid.setColumnStretch(1, 1)
-        grid.setColumnMinimumWidth(0, _KEY_WIDTH)
         row = 0
         for title, rows in sections:
             heading = QLabel(title, page)
             heading.setObjectName("settings_kicker")
             if row:
-                grid.setRowMinimumHeight(row, 12)
-                row += 1
+                heading.setContentsMargins(0, 12, 0, 0)
             grid.addWidget(heading, row, 0, 1, 2)
             row += 1
             for label, value in rows:
                 key = QLabel(label, page)
                 key.setObjectName("settings_hint")
                 key.setWordWrap(True)
-                key.setMaximumWidth(_KEY_WIDTH)
+                set_design_size(key, width=_KEY_WIDTH)
                 grid.addWidget(key, row, 0, Qt.AlignmentFlag.AlignTop)
                 text = QLabel(value, page)
                 text.setObjectName("system_info_value")
@@ -119,6 +118,7 @@ class SystemInfoWindow(WallpaperDialog):
         outer.addLayout(grid)
         outer.addStretch()
         self.scroll.setWidget(page)
+        adopt_scale(page)
         self.scroll.verticalScrollBar().setValue(position)
 
     def _scroll_by(self, step: int) -> None:

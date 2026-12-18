@@ -8,12 +8,11 @@ from PySide6.QtCore import (
     Property,
     QEasingCurve,
     QPropertyAnimation,
-    QSize,
     Qt,
     QTimer,
     Signal,
 )
-from PySide6.QtGui import QColor, QKeyEvent
+from PySide6.QtGui import QColor, QFontMetrics, QIcon, QKeyEvent
 from PySide6.QtWidgets import (
     QDialog,
     QGridLayout,
@@ -36,16 +35,26 @@ from pideck.domain.snowflakes import DEFAULT_SNOWFLAKES
 from pideck.domain.theme import ThemeDefinition
 
 from .connected_inputs import ConnectedInputs, ConnectedInputsStrip
-from .theme import FocusGlow, apply_theme, icon_for_path
-from .localization import app_description, clock_text, tr
+from .clock_label import ClockLabel
+from .deferred import call_soon
+from .localization import app_description, tr
 from .power_dialog import ConfirmationDialog, PowerDialog
+from .scaling import MAX_SCALE, current_scale, scaled, set_design_size, window_size
 from .snowflakes import SnowflakeOverlay
 from .spinner import BusySpinner
+from .system_panel import PAGE_MARGINS
+from .theme import FocusGlow, apply_theme, icon_for_path, symbol_pixmap, theme_font
 from .wallpaper import WallpaperWidget
 
-_TILE_ICON_SIZE = 56
-_TILE_INPUT_ICON_SIZE = 24
-_TILE_SPINNER_SIZE = 20
+_TILE_ICON_SIZE = 88
+_TILE_INPUT_ICON_SIZE = 30
+_TILE_MARGIN = 22
+# Clock, footer buttons and the spacing around the grid.
+_HEADER_AND_FOOTER_HEIGHT = 200
+_TILE_NAME_GROWTH = 4
+_TILE_DESCRIPTION_SHRINK = 2
+# Tiles shrink in these steps until every application fits on the screen.
+_TILE_SHRINK_STEPS = (1.0, 0.9, 0.8, 0.7, 0.6)
 
 
 class LauncherTile(QPushButton):
@@ -63,24 +72,23 @@ class LauncherTile(QPushButton):
         input_icon: Path | None = None,
         parent: QWidget | None = None,
         language: str = "en",
+        factor: float = 1.0,
     ) -> None:
-        """Create one themed tile for an application definition."""
+        """Create one themed tile, scaled by ``factor`` from its 1080p design."""
         super().__init__(parent)
         self.application = application
         self._language = language if language in {"en", "de"} else "en"
-        self._muted_text = theme.colors["muted_text"]
+        self._factor = factor
+        self._text_color = theme.colors["text"]
+        self._description_size = scaled(theme.fonts.body_size - _TILE_DESCRIPTION_SHRINK, factor)
         self._description_opacity_value = 0.0
         self.setObjectName("launcher_tile")
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        self.setFixedSize(theme.tile.width, theme.tile.height)
+        self.setFixedSize(scaled(theme.tile.width, factor), scaled(theme.tile.height, factor))
         self.setText("")
         self.setAccessibleName(application.name)
-        self._build_content(application, asset_root, input_icon)
-        self._spinner = BusySpinner(_TILE_SPINNER_SIZE, self)
-        self._spinner.setObjectName("tile_spinner")
-        self._spinner.move(8, self.height() - _TILE_SPINNER_SIZE - 8)
-        self._spinner.set_running(False)
+        self._build_content(application, theme, asset_root, input_icon)
         self.clicked.connect(lambda: self.activated.emit(application))
         FocusGlow(self, theme, reduced_motion=True)
         self._setup_focus_animations(theme.animation.duration_ms)
@@ -114,24 +122,59 @@ class LauncherTile(QPushButton):
     def _build_content(
         self,
         application: ApplicationDefinition,
+        theme: ThemeDefinition,
         asset_root: Path,
         input_icon: Path | None,
     ) -> None:
-        """Build icon with description beside it; name uses the full width below."""
+        """Build the icon row with the name and description below it."""
+        # Custom themes may use smaller tiles; text keeps its size and the icon gives way.
+        margin = min(scaled(_TILE_MARGIN, self._factor), self.height() // 10)
+        name_size = scaled(theme.fonts.body_size + _TILE_NAME_GROWTH, self._factor)
+        name_font = theme_font(theme, name_size)
+        name_font.setBold(True)
+        name_metrics = QFontMetrics(name_font)
+        # Two lines are always reserved, so names line up across tiles.
+        description_height = 2 * QFontMetrics(theme_font(theme, self._description_size)).lineSpacing()
+        free_height = self.height() - 2 * margin - name_metrics.height() - description_height
         content = QVBoxLayout(self)
-        content.setContentsMargins(12, 10, 12, 10)
-        content.setSpacing(6)
+        content.setContentsMargins(margin, margin, margin, margin)
+        content.setSpacing(0)
 
-        # Icon | description: description always gets the remaining width.
         top = QHBoxLayout()
-        top.setSpacing(12)
         application_icon = QLabel(self)
         application_icon.setObjectName("tile_icon")
-        application_icon.setFixedSize(_TILE_ICON_SIZE, _TILE_ICON_SIZE)
-        application_icon.setPixmap(
-            icon_for_path(_resolve_asset(application.icon, asset_root)).pixmap(_TILE_ICON_SIZE, _TILE_ICON_SIZE)
-        )
+        size = max(scaled(_TILE_INPUT_ICON_SIZE, self._factor), min(scaled(_TILE_ICON_SIZE, self._factor), free_height))
+        application_icon.setFixedSize(size, size)
+        application_icon.setPixmap(icon_for_path(_resolve_asset(application.icon, asset_root)).pixmap(size, size))
         top.addWidget(application_icon, 0, Qt.AlignmentFlag.AlignTop)
+        top.addStretch(1)
+        # The spinner takes the place of the input icon while the application starts.
+        self._input_indicator = QLabel(self)
+        self._input_indicator.setObjectName("tile_input")
+        self._input_indicator.setAccessibleName(
+            tr(self._language, _preferred_input_key(application.preferred_input))
+        )
+        size = scaled(_TILE_INPUT_ICON_SIZE, self._factor)
+        if input_icon is not None:
+            self._input_indicator.setPixmap(symbol_pixmap(input_icon, size, theme.colors["text"]))
+        top.addWidget(self._input_indicator, 0, Qt.AlignmentFlag.AlignTop)
+        self._spinner = BusySpinner(size, self)
+        self._spinner.setObjectName("tile_spinner")
+        self._spinner.set_color(theme.colors["primary"])
+        self._spinner.set_running(False)
+        top.addWidget(self._spinner, 0, Qt.AlignmentFlag.AlignTop)
+        content.addLayout(top)
+        content.addStretch(1)
+
+        name = QLabel(
+            name_metrics.elidedText(
+                application.name, Qt.TextElideMode.ElideRight, self.width() - 2 * margin - 4,
+            ),
+            self,
+        )
+        name.setObjectName("tile_name")
+        name.setStyleSheet(f"font-size: {name_size}px;")
+        content.addWidget(name)
 
         description_text = app_description(self._language, application.identifier)
         self._has_description = bool(description_text)
@@ -140,37 +183,18 @@ class LauncherTile(QPushButton):
         self._description_label.setWordWrap(True)
         self._description_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         self._description_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self._description_label.setFixedHeight(description_height)
         self._apply_description_opacity()
-        top.addWidget(self._description_label, 1)
-        content.addLayout(top, 0)
-
-        name = QLabel(application.name, self)
-        name.setObjectName("tile_name")
-        name.setWordWrap(True)
-        name.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
-        content.addWidget(name, 0)
-        content.addStretch(1)
-
-        self._input_indicator = QLabel(self)
-        self._input_indicator.setObjectName("tile_input")
-        self._input_indicator.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom)
-        self._input_indicator.setAccessibleName(
-            tr(self._language, _preferred_input_key(application.preferred_input))
-        )
-        if input_icon is not None:
-            self._input_indicator.setPixmap(
-                icon_for_path(input_icon).pixmap(_TILE_INPUT_ICON_SIZE, _TILE_INPUT_ICON_SIZE)
-            )
-        content.addWidget(self._input_indicator, 0, Qt.AlignmentFlag.AlignRight)
+        content.addWidget(self._description_label)
 
     def _apply_description_opacity(self) -> None:
         """Paint the description with the current fade alpha."""
-        color = QColor(self._muted_text)
+        color = QColor(self._text_color)
         alpha = self._description_opacity_value if self._has_description else 0.0
         self._description_label.setStyleSheet(
             "QLabel#tile_description {"
             f" color: rgba({color.red()}, {color.green()}, {color.blue()}, {alpha:.3f});"
-            " background: transparent;"
+            f" font-size: {self._description_size}px;"
             "}"
         )
 
@@ -210,11 +234,6 @@ class LauncherTile(QPushButton):
         else:
             self._apply_description_opacity()
 
-    def resizeEvent(self, event: object) -> None:
-        """Keep the spinner anchored to the tile's bottom-left corner."""
-        super().resizeEvent(event)
-        self._spinner.move(8, self.height() - _TILE_SPINNER_SIZE - 8)
-
     def focusInEvent(self, event: object) -> None:
         """Report keyboard focus and fade the description in."""
         super().focusInEvent(event)
@@ -224,7 +243,7 @@ class LauncherTile(QPushButton):
     def focusOutEvent(self, event: object) -> None:
         """Fade the description out after focus truly leaves."""
         super().focusOutEvent(event)
-        QTimer.singleShot(0, self._finish_focus_out)
+        call_soon(self, self._finish_focus_out)
 
     def _finish_focus_out(self) -> None:
         """Apply the unfocused fade only when this tile no longer has focus."""
@@ -240,6 +259,7 @@ class LauncherTile(QPushButton):
 
     def set_loading(self, loading: bool) -> None:
         """Show or hide the animated loading spinner on this tile."""
+        self._input_indicator.setVisible(not loading)
         self._spinner.set_running(loading)
 
 
@@ -296,8 +316,10 @@ class LauncherWindow(QMainWindow):
         self._asset_root = asset_root
         self._language = language if language in {"en", "de"} else "en"
         self._running_identifier: str | None = None
+        self._loading_identifier: str | None = None
         self._has_been_shown = False
         self._tiles: list[LauncherTile] = []
+        self._shape: tuple[int, float] = (1, 1.0)
         self._dialog: ConfirmationDialog | None = None
         self._fullscreen_timers: list[QTimer] = []
         self.setObjectName("launcher_window")
@@ -306,9 +328,11 @@ class LauncherWindow(QMainWindow):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._root = WallpaperWidget(self)
         self._root.setObjectName("launcher_root")
+        # Let the window shrink below its current tiles; the resize then scales them.
+        self._root.setMinimumSize(1, 1)
         self.setCentralWidget(self._root)
         self._root_layout = QVBoxLayout(self._root)
-        self._root_layout.setContentsMargins(48, 36, 48, 28)
+        self._root_layout.setContentsMargins(*PAGE_MARGINS)
         self._root_layout.setSpacing(12)
         self._snowflake_overlay = SnowflakeOverlay(self._root)
         self._snowflake_overlay.set_mode(snowflakes)
@@ -324,9 +348,7 @@ class LauncherWindow(QMainWindow):
         self._build_header()
         self._grid_container = QWidget(self._root)
         self._grid_layout = QGridLayout(self._grid_container)
-        self._grid_layout.setContentsMargins(0, 20, 0, 12)
-        self._grid_layout.setHorizontalSpacing(theme.tile.gap)
-        self._grid_layout.setVerticalSpacing(theme.tile.gap)
+        self._grid_layout.setContentsMargins(0, 12, 0, 12)
         self._grid_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._root_layout.addWidget(self._grid_container, stretch=1)
         self._build_footer()
@@ -373,7 +395,7 @@ class LauncherWindow(QMainWindow):
         """Reflow tiles when the available screen geometry changes."""
         super().resizeEvent(event)
         self._snowflake_overlay.setGeometry(self._root.rect())
-        if self._controller.state.applications and self._column_count() != self._controller.state.columns:
+        if self._controller.state.applications and self._grid_shape() != self._shape:
             self._rebuild_tiles()
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
@@ -438,19 +460,17 @@ class LauncherWindow(QMainWindow):
         header = QHBoxLayout()
         title = QLabel("PiDeck", self._root)
         title.setObjectName("launcher_title")
-        header.addWidget(title)
+        header.addWidget(title, 0, Qt.AlignmentFlag.AlignTop)
         header.addStretch()
-        self._clock_label = QLabel(self._root)
-        self._clock_label.setObjectName("launcher_clock")
-        self._clock_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        header.addWidget(self._clock_label)
+        self._clock = ClockLabel(self._language, self._root)
+        header.addWidget(self._clock)
         self._root_layout.addLayout(header)
         self._update_clock()
         self._clock_timer.start(1000)
 
     def _update_clock(self) -> None:
         """Refresh the date and time using the local system timezone."""
-        self._clock_label.setText(clock_text(self._language))
+        self._clock.refresh()
         self._snowflake_overlay.sync()
 
     def set_language(self, language: str) -> None:
@@ -461,7 +481,7 @@ class LauncherWindow(QMainWindow):
         self._connected_inputs.set_language(self._language)
         for tile in self._tiles:
             tile.set_language(self._language)
-        self._update_clock()
+        self._clock.set_language(self._language)
 
     def _build_footer(self) -> None:
         """Create connected-input strip (left) and settings/shutdown (right)."""
@@ -472,7 +492,6 @@ class LauncherWindow(QMainWindow):
         settings = LauncherAction(tr(self._language, "settings"), self._root)
         settings.setObjectName("launcher_action")
         settings.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        settings.setIcon(icon_for_path(self._theme.icons.get("settings")))
         FocusGlow(settings, self._theme, reduced_motion=True)
         settings.clicked.connect(self.settings_requested)
         settings.navigation_requested.connect(
@@ -481,7 +500,6 @@ class LauncherWindow(QMainWindow):
         shutdown = LauncherAction(tr(self._language, "turn_off"), self._root)
         shutdown.setObjectName("launcher_action")
         shutdown.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        shutdown.setIcon(icon_for_path(self._theme.icons.get("power")))
         FocusGlow(shutdown, self._theme, reduced_motion=True)
         shutdown.clicked.connect(self.request_shutdown)
         shutdown.navigation_requested.connect(
@@ -489,7 +507,7 @@ class LauncherWindow(QMainWindow):
         )
         self._settings_button = settings
         self._shutdown_button = shutdown
-        self._apply_footer_icon_size()
+        self._apply_footer_icons()
         footer.addWidget(settings)
         footer.addWidget(shutdown)
         self._root_layout.addLayout(footer)
@@ -498,11 +516,14 @@ class LauncherWindow(QMainWindow):
         """Refresh the footer strip of currently connected input sources."""
         self._connected_inputs.set_inputs(inputs)
 
-    def _apply_footer_icon_size(self) -> None:
-        """Scale footer icons with the theme's body text."""
+    def _apply_footer_icons(self) -> None:
+        """Draw footer icons in the text color, sized with the body text."""
         size = self._theme.fonts.body_size + 6
-        for action in (self._settings_button, self._shutdown_button):
-            action.setIconSize(QSize(size, size))
+        for action, key in ((self._settings_button, "settings"), (self._shutdown_button, "power")):
+            # Rendered at the largest scale; Qt reduces it to the icon size.
+            pixmap = symbol_pixmap(self._theme.icons.get(key), round(size * MAX_SCALE), self._theme.colors["text"])
+            action.setIcon(QIcon(pixmap))
+            set_design_size(action, icon=size)
 
     def has_open_dialog(self) -> bool:
         """Return whether a launcher confirmation currently owns the input."""
@@ -529,9 +550,13 @@ class LauncherWindow(QMainWindow):
 
     def _rebuild_tiles(self) -> None:
         """Rebuild the responsive grid while preserving the current selection."""
+        # Hiding a focused tile passes focus to its neighbour; that must not change the selection.
+        for tile in self._tiles:
+            tile.blockSignals(True)
         while self._grid_layout.count():
             item = self._grid_layout.takeAt(0)
             if item.widget() is not None:
+                item.widget().hide()
                 item.widget().deleteLater()
         self._tiles.clear()
         applications = self._controller.state.applications
@@ -542,8 +567,11 @@ class LauncherWindow(QMainWindow):
             self._grid_layout.addWidget(empty_state, 0, 0)
             self._controller.set_columns(1)
             return
-        columns = self._column_count()
+        self._shape = columns, factor = self._grid_shape()
         self._controller.set_columns(columns)
+        gap = scaled(self._theme.tile.gap, factor)
+        self._grid_layout.setHorizontalSpacing(gap)
+        self._grid_layout.setVerticalSpacing(gap)
         for index, application in enumerate(applications):
             tile = LauncherTile(
                 application,
@@ -552,36 +580,41 @@ class LauncherWindow(QMainWindow):
                 self._theme.icons.get(_preferred_input_icon_key(application.preferred_input)),
                 self._grid_container,
                 self._language,
+                factor,
             )
             tile.set_running(application.identifier == self._running_identifier)
+            tile.set_loading(application.identifier == self._loading_identifier)
             tile.activated.connect(self.application_requested)
             tile.navigation_requested.connect(self._handle_tile_navigation)
             tile.focused.connect(lambda tile_index=index: self._controller.select(tile_index))
             self._tiles.append(tile)
             self._grid_layout.addWidget(tile, index // columns, index % columns)
+            # Show now; layouts otherwise show new children later, which blocks focusing them.
+            tile.show()
         self._focus_current_tile()
 
-    def _column_count(self) -> int:
-        """Calculate balanced tile columns from count and available geometry."""
-        available_width, available_height = self._available_grid_size()
-        return calculate_tile_columns(
-            len(self._controller.state.applications),
-            available_width,
-            available_height,
-            self._theme.tile.width,
-            self._theme.tile.height,
-            self._theme.tile.gap,
-        )
+    def _grid_shape(self) -> tuple[int, float]:
+        """Return the columns and tile scale that show every application."""
+        width, height = self._available_grid_size()
+        scale = current_scale(self)
+        tile, count = self._theme.tile, len(self._controller.state.applications)
+        for step in _TILE_SHRINK_STEPS:
+            factor = scale * step
+            tile_width, tile_height, gap = (scaled(value, factor) for value in (tile.width, tile.height, tile.gap))
+            columns = calculate_tile_columns(count, width, height, tile_width, tile_height, gap)
+            fitting_rows = max(1, (height + gap) // (tile_height + gap))
+            needed = max(columns, math.ceil(count / fitting_rows))
+            if needed <= max(1, (width + gap) // (tile_width + gap)):
+                return needed, factor
+        return columns, factor
 
     def _available_grid_size(self) -> tuple[int, int]:
-        """Return usable dimensions before or after the window is visible."""
-        if self.isVisible():
-            return max(self.width() - 96, 1), max(self.height() - 180, 1)
-        screen = self.screen() or QApplication.primaryScreen()
-        if screen is None:
-            return self._theme.tile.width, self._theme.tile.height
-        geometry = screen.availableGeometry()
-        return max(geometry.width() - 96, 1), max(geometry.height() - 180, 1)
+        """Return the grid area before or after the window is visible."""
+        size = window_size(self)
+        scale = current_scale(self)
+        left, top, right, bottom = PAGE_MARGINS
+        chrome = top + bottom + _HEADER_AND_FOOTER_HEIGHT
+        return max(size.width() - scaled(left + right, scale), 1), max(size.height() - scaled(chrome, scale), 1)
 
     def _apply_fullscreen_geometry(self) -> None:
         """Size the launcher to the screen before asking the WM for fullscreen."""
@@ -646,12 +679,8 @@ class LauncherWindow(QMainWindow):
         self._controller.update_configuration(configuration)
         self._theme = theme
         self.set_language(configuration.settings.language)
-        self._grid_layout.setHorizontalSpacing(theme.tile.gap)
-        self._grid_layout.setVerticalSpacing(theme.tile.gap)
-        self._settings_button.setIcon(icon_for_path(theme.icons.get("settings")))
-        self._shutdown_button.setIcon(icon_for_path(theme.icons.get("power")))
         self._connected_inputs.set_theme(theme)
-        self._apply_footer_icon_size()
+        self._apply_footer_icons()
         apply_theme(self, theme, asset_root=self._asset_root)
         self._snowflake_overlay.set_color(theme.colors["primary"])
         self._snowflake_overlay.set_mode(configuration.home.snowflakes)
@@ -714,6 +743,7 @@ class LauncherWindow(QMainWindow):
 
     def set_loading_application(self, identifier: str | None) -> None:
         """Mark one tile as waiting for its external window."""
+        self._loading_identifier = identifier
         for tile in self._tiles:
             tile.set_loading(tile.application.identifier == identifier)
 
