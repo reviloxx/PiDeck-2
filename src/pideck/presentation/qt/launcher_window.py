@@ -7,12 +7,14 @@ from pathlib import Path
 from PySide6.QtCore import (
     Property,
     QEasingCurve,
+    QPoint,
     QPropertyAnimation,
+    QRectF,
     Qt,
     QTimer,
     Signal,
 )
-from PySide6.QtGui import QColor, QFontMetrics, QIcon, QKeyEvent
+from PySide6.QtGui import QColor, QFontMetrics, QIcon, QKeyEvent, QRegion
 from PySide6.QtWidgets import (
     QDialog,
     QGridLayout,
@@ -335,7 +337,7 @@ class LauncherWindow(QMainWindow):
         self._root_layout = QVBoxLayout(self._root)
         self._root_layout.setContentsMargins(*PAGE_MARGINS)
         self._root_layout.setSpacing(12)
-        self._snowflake_overlay = SnowflakeOverlay(self._root)
+        self._snowflake_overlay = SnowflakeOverlay(self._root, covered=self._covered_area)
         self._snowflake_overlay.set_mode(snowflakes)
         self._snowflake_overlay.set_color(theme.colors["primary"])
         self._snowflake_overlay.lower()
@@ -455,6 +457,19 @@ class LauncherWindow(QMainWindow):
                 application = self._controller.activate()
                 if application is not None:
                     self.application_requested.emit(application)
+
+    def _covered_area(self) -> QRegion:
+        """Return the area of tiles and footer buttons, including the glow around the focused one."""
+        area = QRegion()
+        for widget in (*self._tiles, self._settings_button, self._shutdown_button):
+            if not widget.isVisible():
+                continue
+            rect = widget.rect()
+            effect = widget.graphicsEffect()
+            if effect is not None and effect.isEnabled():
+                rect = effect.boundingRectFor(QRectF(rect)).toAlignedRect()
+            area += rect.translated(widget.mapTo(self._root, QPoint(0, 0)))
+        return area
 
     def _build_header(self) -> None:
         """Create the launcher title and optional clock."""

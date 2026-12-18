@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from random import Random
 
@@ -37,9 +38,13 @@ class _Flake:
 class SnowflakeOverlay(QWidget):
     """Paint soft drifting flakes above the wallpaper without stealing input."""
 
-    def __init__(self, parent: QWidget | None = None) -> None:
-        """Create a full-bleed, mouse-transparent particle layer."""
+    def __init__(
+        self, parent: QWidget | None = None, *, covered: Callable[[], QRegion] = QRegion,
+    ) -> None:
+        """Create a full-bleed, mouse-transparent layer; ``covered`` returns where snow stays hidden."""
         super().__init__(parent)
+        self._covered = covered
+        self._hidden_area = QRegion()
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -118,6 +123,8 @@ class SnowflakeOverlay(QWidget):
         if not self._flakes:
             return
         painter = QPainter(self)
+        if not self._hidden_area.isEmpty():
+            painter.setClipRegion(QRegion(self.rect()) - self._hidden_area)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(self._color)
@@ -170,4 +177,8 @@ class SnowflakeOverlay(QWidget):
             elif flake.x > width + flake.size:
                 flake.x = -flake.size
             damaged += flake.rect()
-        self.update(damaged)
+        # Flakes behind tiles are invisible, but would repaint the tile and blur its glow again.
+        covered = self._covered()
+        changed = covered.xored(self._hidden_area)
+        self._hidden_area = covered
+        self.update((damaged - covered) + changed)

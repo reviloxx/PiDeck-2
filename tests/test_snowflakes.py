@@ -8,7 +8,7 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtWidgets import QApplication
 
 from pideck.application.launcher import LauncherController
@@ -133,3 +133,35 @@ def test_snow_damages_only_the_area_around_flakes(
     area = sum(rect.width() * rect.height() for rect in damaged[0])
     assert 0 < area < 1920 * 1080 * 0.02
     overlay.close()
+
+
+def test_snow_never_repaints_tiles(application: QApplication, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Snow behind a tile is invisible; repainting it would blur the focus glow 20 times a second."""
+    window = LauncherWindow(
+        LauncherController(YamlConfigurationParser().parse(configuration_document())),
+        DEFAULT_THEME, Path.cwd(), snowflakes="on",
+    )
+    window.resize(1920, 1080)
+    window.show()
+    application.processEvents()
+    tile = window._tiles[0]
+    effect = tile.property("focus_effect")
+    effect.setEnabled(True)
+    effect.setBlurRadius(26)
+    overlay = window._snowflake_overlay
+    overlay._advance()
+    center = tile.mapTo(window._root, tile.rect().center())
+    beside = tile.mapTo(window._root, tile.rect().topLeft()) - QPoint(10, 0)
+    for flake in overlay._flakes:
+        flake.x, flake.y, flake.speed, flake.drift = center.x(), center.y(), 0.1, 0.0
+    overlay._flakes[0].x, overlay._flakes[0].y = beside.x(), beside.y()
+    damaged: list = []
+    monkeypatch.setattr(overlay, "update", lambda region: damaged.append(region))
+    overlay._advance()
+    assert damaged[0].isEmpty()
+    # Without the glow, the strip beside the tile is free for snow again and must be repainted once.
+    effect.setEnabled(False)
+    overlay._advance()
+    assert damaged[1].contains(beside)
+    assert not damaged[1].contains(center)
+    window.close()
