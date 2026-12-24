@@ -4,7 +4,7 @@ Each `## vMAJOR.MINOR.PATCH` section is published as the GitHub release notes
 for that tag and shown in PiDeck under **Settings > About** when the update is
 available. Write for people using PiDeck on a TV; keep it short.
 
-## Unreleased
+## v0.6.72
 
 - Improved: YouTube videos run more evenly on the Raspberry Pi, most noticeably
   with 30 fps videos. Videos with 24, 25 or 50 fps can still stutter slightly.
