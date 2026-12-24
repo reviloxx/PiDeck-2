@@ -61,7 +61,7 @@ def _launcher(count: int) -> LauncherWindow:
         {"id": f"app{index}", "name": f"App {index}", "executable": "true"} for index in range(count)
     ]
     document["home"]["visible_applications"] = []
-    theme = replace(DEFAULT_THEME, tile=replace(DEFAULT_THEME.tile, width=400, height=225, gap=32))
+    theme = replace(DEFAULT_THEME, tile=replace(DEFAULT_THEME.tile, width=360, height=203, gap=32))
     return LauncherWindow(LauncherController(YamlConfigurationParser().parse(document)), theme, Path.cwd())
 
 
@@ -90,7 +90,7 @@ def test_resize_keeps_the_selected_tile() -> None:
     window._focus_current_tile()
     window.resize(1920, 1080)
     assert window._controller.state.focused_index == 4
-    assert window._tiles[4].width() == 400
+    assert window._tiles[4].width() == 360
     window.close()
 
 
@@ -118,6 +118,6 @@ def test_loading_spinner_matches_the_icon_it_replaces(size: tuple[int, int]) -> 
     window.resize(*size)
     window.show()
     tile = window._tiles[0]
-    icon = round(tile.width() * 30 / 400)
+    icon = round(tile.width() * 27 / 360)
     assert abs(tile._spinner.width() - icon) <= 2
     window.close()

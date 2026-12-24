@@ -48,9 +48,9 @@ from .system_panel import PAGE_MARGINS
 from .theme import FocusGlow, apply_theme, icon_for_path, symbol_pixmap, theme_font
 from .wallpaper import WallpaperWidget
 
-_TILE_ICON_SIZE = 88
-_TILE_INPUT_ICON_SIZE = 30
-_TILE_MARGIN = 22
+_TILE_ICON_SIZE = 80
+_TILE_INPUT_ICON_SIZE = 27
+_TILE_MARGIN = 20
 # Clock, footer buttons and the spacing around the grid.
 _HEADER_AND_FOOTER_HEIGHT = 200
 _TILE_NAME_GROWTH = 4

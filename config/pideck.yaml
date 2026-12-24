@@ -73,8 +73,8 @@ themes:
     network_wifi: ../assets/icons/network-wifi.svg
   wallpaper: ../assets/themes/aurora/wallpaper.svg
   tile:
-    width: 400
-    height: 225
+    width: 360
+    height: 203
     gap: 32
   animation:
     duration_ms: 180
@@ -109,8 +109,8 @@ themes:
     network_wifi: ../assets/icons/network-wifi.svg
   wallpaper: ../assets/themes/default/wallpaper.svg
   tile:
-    width: 400
-    height: 225
+    width: 360
+    height: 203
     gap: 32
   animation:
     duration_ms: 180
@@ -145,8 +145,8 @@ themes:
     network_wifi: ../assets/icons/network-wifi.svg
   wallpaper: ../assets/themes/ember/wallpaper.svg
   tile:
-    width: 400
-    height: 225
+    width: 360
+    height: 203
     gap: 32
   animation:
     duration_ms: 180
@@ -181,8 +181,8 @@ themes:
     network_wifi: ../assets/icons/network-wifi.svg
   wallpaper: ../assets/themes/nordic/wallpaper.svg
   tile:
-    width: 400
-    height: 225
+    width: 360
+    height: 203
     gap: 32
   animation:
     duration_ms: 180
@@ -217,8 +217,8 @@ themes:
     network_wifi: ../assets/icons/network-wifi.svg
   wallpaper: ../assets/themes/daylight/wallpaper.svg
   tile:
-    width: 400
-    height: 225
+    width: 360
+    height: 203
     gap: 32
   animation:
     duration_ms: 180
