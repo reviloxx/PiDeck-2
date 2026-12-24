@@ -15,11 +15,15 @@ from pathlib import Path
 from typing import Any
 
 from pideck.application.ports.audio import AudioError, AudioOutput, AudioState, HdmiAudioMode
+from pideck.infrastructure.vc4_audio import reprobe, vc4_card_indices
 
 _SINK_PREFIX = "sink:"
 _PROFILE_PREFIX = "profile:"
 _HDMI_PORT = re.compile(r"hdmi-(?:stereo|surround71|surround)(?:-(extra\d+))?", re.IGNORECASE)
 _PASSTHROUGH_FORMATS = "pcm;ac3-iec61937;dts-iec61937;eac3-iec61937"
+# Short: app starts wait for this on the UI thread. Loading took 0.04s on a Pi 5.
+_HDMI_RECOVERY_SECONDS = 1.5
+_HDMI_RECOVERY_POLL_SECONDS = 0.1
 _SPEAKER_TEST_RATE = 48000
 _SPEAKER_TEST_HZ = 440.0
 _SPEAKER_TEST_SECONDS = 1.0
@@ -184,6 +188,8 @@ class PulseAudioGateway:
         hardware = self._hardware_sink(default)
         if not self._hardware_sink_is_hdmi(hardware):
             hdmi = self._preferred_hdmi_hardware_sink(hdmi_mode)
+            if hdmi is None and self.recover_missing_hdmi():
+                hdmi = self._preferred_hdmi_hardware_sink(hdmi_mode)
             if hdmi is None:
                 raise AudioError("No HDMI audio output is available")
             hardware = hdmi
@@ -196,6 +202,40 @@ class PulseAudioGateway:
         self._run("set-default-sink", sink_name)
         if hdmi_mode is HdmiAudioMode.BITSTREAM:
             self._enable_passthrough_formats(sink_name)
+
+    def recover_missing_hdmi(self) -> bool:
+        """Reload Raspberry Pi HDMI cards PulseAudio dropped while no display was on.
+
+        Returns True only when an HDMI sink newly appeared. Without a vc4 card
+        this neither contacts the audio server nor opens a device.
+        """
+        indices = vc4_card_indices()
+        if not indices or self._has_hdmi_sink():
+            return False
+        loaded = self._loaded_alsa_cards()
+        # A list, not a generator: every missing card must be probed.
+        if not any([reprobe(index) for index in indices if str(index) not in loaded]):
+            return False
+        deadline = time.monotonic() + _HDMI_RECOVERY_SECONDS
+        while not self._has_hdmi_sink():
+            if time.monotonic() >= deadline:
+                return False
+            self._sleep(_HDMI_RECOVERY_POLL_SECONDS)
+        return True
+
+    def _has_hdmi_sink(self) -> bool:
+        return self._preferred_hdmi_hardware_sink(HdmiAudioMode.SURROUND) is not None
+
+    def _loaded_alsa_cards(self) -> set[str]:
+        cards = self._load_json("list", "cards")
+        if not isinstance(cards, list):
+            raise AudioError("The audio service returned invalid data")
+        loaded: set[str] = set()
+        for card in cards:
+            properties = card.get("properties") if isinstance(card, dict) else None
+            if isinstance(properties, dict):
+                loaded.add(str(properties.get("alsa.card")))
+        return loaded
 
     def apply_preferences(
         self,

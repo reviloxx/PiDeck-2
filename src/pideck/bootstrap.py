@@ -93,6 +93,7 @@ from pideck.application.ports.bluetooth import BluetoothError
 from pideck.infrastructure.process.x11_visibility import X11WindowVisibilityDetector
 from pideck.infrastructure.system_power import SystemPower
 from pideck.infrastructure.system_audio import PulseAudioGateway
+from pideck.infrastructure.vc4_audio import HdmiAudioRestorer
 from pideck.infrastructure.samba_shares import SambaShareGateway
 from pideck.infrastructure.udisks_storage import DrivePreferences, UDisksStorageGateway
 from pideck.infrastructure.x11_display import (
@@ -1920,19 +1921,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
     window.shutdown_requested.connect(handle_shutdown_request)
     display_gateway.restore_saved_async()
 
-    def restore_audio_preferences() -> None:
-        """Promote the saved HDMI mode/output after the session audio server is up."""
-        try:
-            saved = audio_preferences.load()
-            audio_gateway.apply_preferences(default=saved.default, hdmi_mode=saved.hdmi_mode)
-        except AudioError as error:
-            dependencies.logger.warning("Unable to restore HDMI audio preferences: %s", error)
-
-    threading.Thread(
-        target=restore_audio_preferences,
-        name="pideck-audio-restore",
-        daemon=True,
-    ).start()
+    audio_restorer = HdmiAudioRestorer(audio_gateway, audio_preferences.load)
+    audio_restorer.restore_async()
 
     class DisplayRecoveryBridge(QObject):
         """Marshal forced display recovery onto the Qt thread for fullscreen."""
@@ -1950,9 +1940,15 @@ def main(arguments: Sequence[str] | None = None) -> int:
         handle_display_recovered,
         Qt.ConnectionType.QueuedConnection,
     )
+
+    def after_display_reassert() -> None:
+        """Run on the monitor thread once a display is active again."""
+        display_recovery_bridge.recovered.emit()
+        audio_restorer.display_recovered()
+
     display_hotplug = DisplayHotplugMonitor(
         display_gateway,
-        after=display_recovery_bridge.recovered.emit,
+        after=after_display_reassert,
         on_link_changed=cec_adapter.notify_hdmi_link,
     )
     cec_adapter.set_tv_power_on_handler(display_hotplug.request)

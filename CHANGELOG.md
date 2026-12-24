@@ -4,6 +4,13 @@ Each `## vMAJOR.MINOR.PATCH` section is published as the GitHub release notes
 for that tag and shown in PiDeck under **Settings > About** when the update is
 available. Write for people using PiDeck on a TV; keep it short.
 
+## v0.6.71
+
+- Fixed: On the Raspberry Pi, HDMI sound works again when the TV or receiver is
+  switched on after PiDeck has started. Before, PiDeck reported that no HDMI
+  audio output is available.
+- Fixed: Settings open again when the remote support key cannot be read.
+
 ## v0.6.70
 
 - New: **Settings > About > Return to version X** goes back to the version
