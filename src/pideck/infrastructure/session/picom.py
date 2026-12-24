@@ -106,8 +106,26 @@ def live_picom_running() -> bool:
     return bool(_live_picom_pids())
 
 
+def pauses_picom(
+    application_id: str,
+    *,
+    raspberry_pi: Callable[[], bool] | None = None,
+) -> bool:
+    """Return whether picom must be stopped while the application runs.
+
+    Steam Link drops frames under a redirected compositor. Kodi on x86
+    NVIDIA (VDPAU under X11) and on Pi (DRM/GBM VT or X11 fallback) has the
+    same problem while picom keeps the window redirected. YouTube shows frames
+    late on the Pi because compositing takes most of the V3D GPU time; other
+    hardware keeps picom there for tear-free video.
+    """
+    if application_id == "youtube":
+        return (raspberry_pi or _running_on_raspberry_pi)()
+    return application_id in {"steam-link", "kodi"}
+
+
 def pause_picom_for_client() -> None:
-    """Stop picom so Steam Link / Kodi are not GLX-composited.
+    """Stop picom so fullscreen video clients are not GLX/EGL-composited.
 
     Those clients drop frames or tear when picom keeps the window redirected
     with ``unredir-if-possible = false``. Failures are logged and never raised.

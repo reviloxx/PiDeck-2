@@ -9,6 +9,7 @@ from pideck.infrastructure.session.picom import (
     POST_MAP_REFRESH_DELAYS_MS,
     apply_release_picom,
     pause_picom_for_client,
+    pauses_picom,
     post_map_refresh_followup_delay_ms,
     resume_picom_after_client,
     select_picom_config,
@@ -338,6 +339,26 @@ def test_apply_release_picom_noop_without_display(monkeypatch: pytest.MonkeyPatc
     )
 
     apply_release_picom(config=conf)
+
+
+@pytest.mark.parametrize(
+    ("application_id", "raspberry_pi", "expected"),
+    [
+        ("youtube", True, True),
+        ("youtube", False, False),
+        ("kodi", True, True),
+        ("kodi", False, True),
+        ("steam-link", True, True),
+        ("steam-link", False, True),
+        ("brave", True, False),
+        ("brave", False, False),
+    ],
+)
+def test_pauses_picom_per_application(
+    application_id: str, raspberry_pi: bool, expected: bool,
+) -> None:
+    """YouTube pauses picom on the Pi only; Kodi and Steam Link always do."""
+    assert pauses_picom(application_id, raspberry_pi=lambda: raspberry_pi) is expected
 
 
 def test_pause_picom_for_client_stops_running_compositor(monkeypatch: pytest.MonkeyPatch) -> None:

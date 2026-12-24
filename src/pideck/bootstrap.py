@@ -68,6 +68,7 @@ from pideck.infrastructure.session.picom import (
     apply_release_picom,
     live_picom_running,
     pause_picom_for_client,
+    pauses_picom,
     post_map_refresh_followup_delay_ms,
     resume_picom_after_client,
 )
@@ -134,7 +135,7 @@ class _InputDialog(Protocol):
 
 
 class _PicomSessionResource:
-    """Pause picom around Steam Link / Kodi so video is not GLX-composited."""
+    """Pause picom around fullscreen video clients so they are not composited."""
 
     def suspend(self) -> None:
         """Stop picom before the client starts."""
@@ -876,13 +877,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
     visibility_detector = X11WindowVisibilityDetector()
 
     def pauses_session_compositor(application_definition: ApplicationDefinition) -> bool:
-        """Pause picom for Steam Link and Kodi so video is not GLX/EGL-composited.
-
-        Steam Link drops frames under a redirected compositor. Kodi on x86
-        NVIDIA (VDPAU under X11) and on Pi (DRM/GBM VT or X11 fallback) has the
-        same problem while picom keeps the window redirected.
-        """
-        return application_definition.identifier in {"steam-link", "kodi"}
+        """Pause picom for clients whose video suffers from compositing."""
+        return pauses_picom(application_definition.identifier)
 
     def skips_x11_visibility(application_definition: ApplicationDefinition) -> bool:
         """DRM Kodi has no X11 window for wmctrl to detect."""

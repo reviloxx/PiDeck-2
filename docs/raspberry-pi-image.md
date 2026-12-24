@@ -326,7 +326,7 @@ with PiDeck on a Raspberry Pi 5:
 | Application | Source on the Pi | Remaining work |
 | --- | --- | --- |
 | Kodi | Raspberry Pi OS `kodi` plus `kodi-inputstream-adaptive` / `libwebm1` and the pinned `plugin.video.youtube` stack for library trailers; PiDeck launches DRM/GBM via VT helper. | Verify VT switch, 4K HEVC/DV picture (DRM PRIME in kodi.log), German YouTube trailers, CEC Exit returns home, picom/launcher recovery. |
-| YouTube (Red) | Flathub `com.ktechpit.red` for aarch64 (preinstalled). | Red's QtWebEngine forces `--disable-accelerated-video-decode` (software decode). Verify playback and remote control. |
+| YouTube (Red) | Flathub `com.ktechpit.red` for aarch64 (preinstalled). | Red's QtWebEngine forces `--disable-accelerated-video-decode` (software decode). PiDeck pauses picom while YouTube runs on the Pi, which steadies frame timing. The engine draws at a fixed 60 Hz, so 24, 25 and 50 fps videos still judder. Verify playback and remote control. |
 | Steam Link | Raspberry Pi OS `steamlink`, which downloads Valve's program at first start; the catalog installs its runtime libraries. | Verify Pi 5 streaming and the process/window lifecycle. Requires a Steam host. |
 | Chromium | Raspberry Pi OS `chromium`, `chromium-l10n` and `rpi-chromium-mods`. | Verify fullscreen launch/return behavior. |
 | Chrome | Google's arm64 `google-chrome-stable`. | Verify launch behavior and video playback. |
@@ -375,6 +375,6 @@ button, and the TV Exit / Root Menu key open the session overlay so the user can
 return to PiDeck.
 The session starts picom with `unredir-if-possible` disabled so the overlay can
 blur fullscreen apps. The updatable release selects a profile under
-`…/python/pideck/infrastructure/session/` (xrender with vsync on the Pi;
+`…/python/pideck/infrastructure/session/` (EGL with vsync on the Pi;
 NVIDIA and VMs use sibling configs). Images also install a VM-safe fallback at
 `/usr/lib/pideck/picom.conf`.
